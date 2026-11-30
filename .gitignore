@@ -57,3 +57,17 @@ venv/
 # Local test artifacts
 playwright-report/
 test-results/
+
+# Next.js (if used)
+.next/
+out/
+
+# Prisma
+prisma/*.db
+
+# Word temp files
+~$*.docx
+~$*.doc
+
+# Docker
+docker-compose.override.yml

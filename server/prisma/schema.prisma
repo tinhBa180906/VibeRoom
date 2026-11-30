@@ -1,0 +1,29 @@
+// ============================================
+// VibeRoom — Prisma Schema (Placeholder)
+// ============================================
+// Đây là file schema Prisma khởi tạo.
+// Sẽ được mở rộng dựa trên ERD trong docs/diagrams/VibeRoom_ERD_DIagram.png
+//
+// Chạy lệnh sau để đồng bộ schema lên Supabase:
+//   npx prisma migrate dev --name init
+//   npx prisma generate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// TODO: Định nghĩa models dựa trên ERD
+// Ví dụ cấu trúc sẽ bao gồm:
+// - User (người dùng, hồ sơ, OAuth)
+// - Room (phòng nghe nhạc)
+// - RoomMember (thành viên trong phòng)
+// - Track / QueueItem (hàng chờ nhạc)
+// - Message (tin nhắn chat)
+// - Friendship (quan hệ bạn bè)
+// - SavedTrack (bài hát yêu thích)
