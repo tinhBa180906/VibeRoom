@@ -1,0 +1,74 @@
+/* ============================================================================
+ * VibeRoom Design System — Three-Layer CSS Variables
+ * Theme: Midnight Lo-fi & Social Chill Room (Dark Mode Default)
+ * ============================================================================ */
+
+:root {
+  /* --- Primitive Palette --- */
+  --palette-obsidian: #0b0d14;
+  --palette-slate-950: #0f1117;
+  --palette-slate-900: #131722;
+  --palette-slate-850: #1a1d27;
+  --palette-slate-800: #222636;
+  --palette-violet-500: #7c5cff;
+  --palette-violet-400: #957bff;
+  --palette-violet-600: #6544e8;
+  --palette-amber-500: #f59e0b;
+  --palette-amber-400: #fbbf24;
+  --palette-emerald-500: #22c55e;
+  --palette-rose-500: #ef4444;
+  --palette-slate-50: #f8fafc;
+  --palette-slate-300: #cbd5e1;
+  --palette-slate-400: #94a3b8;
+  --palette-slate-500: #64748b;
+
+  /* --- Semantic Surface & Background --- */
+  --background: #0b0d14;
+  --surface: #131722;
+  --surface-elevated: #1a1d27;
+  --surface-hover: #222636;
+  --glass: rgba(255, 255, 255, 0.04);
+  --glass-hover: rgba(255, 255, 255, 0.07);
+
+  /* --- Semantic Borders --- */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-accent: rgba(124, 92, 255, 0.45);
+
+  /* --- Semantic Brand & Status --- */
+  --primary: #7c5cff;
+  --primary-hover: #957bff;
+  --primary-active: #6544e8;
+  --primary-foreground: #ffffff;
+
+  --accent: #f59e0b;
+  --accent-hover: #fbbf24;
+  --accent-foreground: #0b0d14;
+
+  --success: #22c55e;
+  --danger: #ef4444;
+  --danger-foreground: #ffffff;
+
+  /* --- Semantic Typography --- */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-subtle: #64748b;
+
+  /* --- Radius & Spacing --- */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-full: 9999px;
+
+  /* --- Focus Ring & Elevation --- */
+  --ring: #957bff;
+  --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.4);
+  --shadow-glow-primary: 0 0 24px rgba(124, 92, 255, 0.25);
+  --shadow-glow-accent: 0 0 20px rgba(245, 158, 11, 0.2);
+
+  /* --- Layout Dimensions --- */
+  --sidebar-width: 260px;
+  --panel-right-width: 340px;
+}

@@ -1,11 +1,18 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import AuthPage from '@/pages/AuthPage';
+import LobbyPage from '@/pages/LobbyPage';
+import RoomPage from '@/pages/RoomPage';
+
 export function App() {
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center">
-      <div className="text-center space-y-2">
-        <h1 className="text-3xl font-bold">VibeRoom</h1>
-        <p className="text-slate-400">Social Synchronized Music &amp; Chill Space</p>
-      </div>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<LobbyPage />} />
+        <Route path="/room/:roomCode" element={<RoomPage />} />
+        <Route path="/auth" element={<AuthPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
 
