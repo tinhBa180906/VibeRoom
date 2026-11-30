@@ -60,6 +60,7 @@ enum QueueItemStatus {
   WAITING
   PLAYING
   PLAYED
+  ERROR
 
   @@map("queue_item_status")
 }
@@ -116,6 +117,7 @@ model User {
   receivedFriendships Friendship[]      @relation("FriendshipAddressee")
   roomParticipations  RoomParticipant[]
   addedQueueItems     QueueItem[]
+  votes               QueueVote[]
   messages            Message[]
   savedTracks         SavedTrack[]
   presetTracks        PresetTrack[]
@@ -197,12 +199,28 @@ model QueueItem {
   orderIndex   Int             @map("order_index")
 
   // Relations
-  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [addedBy], references: [id], onDelete: Cascade)
+  room  Room        @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user  User        @relation(fields: [addedBy], references: [id], onDelete: Cascade)
+  votes QueueVote[]
 
   @@index([roomId, status, orderIndex])
   @@index([roomId, addedBy])
   @@map("queue_items")
+}
+
+model QueueVote {
+  id          String   @id @default(uuid()) @db.Uuid
+  queueItemId String   @map("queue_item_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  // Relations
+  queueItem QueueItem @relation(fields: [queueItemId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([queueItemId, userId])
+  @@index([userId])
+  @@map("queue_votes")
 }
 
 model Message {
