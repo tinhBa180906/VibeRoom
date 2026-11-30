@@ -71,3 +71,6 @@ prisma/*.db
 
 # Docker
 docker-compose.override.yml
+
+# Google OAuth credentials
+client_secret_*.json

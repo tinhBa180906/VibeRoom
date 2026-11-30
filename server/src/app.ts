@@ -19,7 +19,11 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Security headers & CORS
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+  }),
+);
 app.use(
   cors({
     origin: env.CLIENT_URL,

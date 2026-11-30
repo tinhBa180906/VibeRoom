@@ -108,9 +108,14 @@ export class AuthService {
       throw new UnauthorizedError('Google ID token không hợp lệ hoặc đã hết hạn', 'INVALID_GOOGLE_TOKEN');
     }
 
-    if (!payload || !payload.email || !payload.email_verified) {
+    if (
+      !payload ||
+      !payload.email ||
+      !payload.email_verified ||
+      payload.aud !== env.GOOGLE_CLIENT_ID
+    ) {
       throw new UnauthorizedError(
-        'Tài khoản Google chưa xác minh email hợp lệ',
+        'Tài khoản Google chưa xác minh email hoặc sai ứng dụng cấp phép',
         'GOOGLE_EMAIL_NOT_VERIFIED',
       );
     }
@@ -131,7 +136,13 @@ export class AuthService {
       return { user: safeUser, token };
     }
 
-    const username = buildGoogleUsername(payload.email);
+    let username = buildGoogleUsername(payload.email);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const taken = await userRepository.findByUsername(username);
+      if (!taken) break;
+      username = buildGoogleUsername(payload.email);
+    }
+
     const createdUser = await userRepository.createUser({
       email: payload.email,
       username,

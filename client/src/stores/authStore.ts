@@ -11,6 +11,7 @@ interface AuthState {
   fetchMe: () => Promise<void>;
   login: (payload: LoginRequest) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
   logout: () => Promise<void>;
   updateStatusNote: (statusNote: string | null) => Promise<void>;
 }
@@ -67,6 +68,24 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true });
     try {
       const { user, token } = await authService.register(payload);
+      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+      set({
+        user,
+        token,
+        isAuthenticated: true,
+        isLoading: false,
+        initialized: true,
+      });
+    } catch (err) {
+      set({ isLoading: false });
+      throw err;
+    }
+  },
+
+  loginWithGoogle: async (idToken) => {
+    set({ isLoading: true });
+    try {
+      const { user, token } = await authService.googleLogin(idToken);
       localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
       set({
         user,

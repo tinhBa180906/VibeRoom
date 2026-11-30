@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { CredentialResponse, GoogleLogin } from '@react-oauth/google';
 import { AlertCircle, ArrowLeft, Headphones, Loader2, Lock, Mail, User } from 'lucide-react';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
@@ -13,7 +14,7 @@ interface LocationState {
 export function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, register, isLoading } = useAuthStore();
+  const { login, register, loginWithGoogle, isLoading } = useAuthStore();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [emailOrLogin, setEmailOrLogin] = useState('');
@@ -50,6 +51,22 @@ export function AuthPage() {
       setErrorMessage(getApiErrorMessage(err));
     }
   };
+
+  const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
+    if (!credentialResponse.credential) {
+      setErrorMessage('Không nhận được mã xác thực từ Google');
+      return;
+    }
+    setErrorMessage(null);
+    try {
+      await loginWithGoogle(credentialResponse.credential);
+      navigate(redirectTarget, { replace: true });
+    } catch (err) {
+      setErrorMessage(getApiErrorMessage(err, 'Đăng nhập Google thất bại'));
+    }
+  };
+
+  const hasGoogleClientId = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background p-4 overflow-hidden">
@@ -189,22 +206,33 @@ export function AuthPage() {
               <div className="flex-grow border-t border-border" />
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              disabled
-              title="Cần cấu hình Google Client ID trên môi trường thật"
-              className="w-full"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81"
+            {hasGoogleClientId ? (
+              <div className="flex justify-center">
+                <GoogleLogin
+                  theme="filled_black"
+                  shape="pill"
+                  size="large"
+                  text="continue_with"
+                  onSuccess={(res) => {
+                    void handleGoogleSuccess(res);
+                  }}
+                  onError={() => {
+                    setErrorMessage('Đăng nhập Google bị hủy hoặc không thể hoàn tất');
+                  }}
                 />
-              </svg>
-              Tiếp tục với Google
-            </Button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled
+                title="Thiếu VITE_GOOGLE_CLIENT_ID trong client/.env"
+                className="w-full"
+              >
+                Tiếp tục với Google (chưa cấu hình)
+              </Button>
+            )}
           </CardContent>
         </Card>
       </div>
