@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AdminRoute } from '@/components/features/auth/AdminRoute';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
+import AdminDashboardPage from '@/pages/AdminDashboardPage';
 import AuthPage from '@/pages/AuthPage';
 import LobbyPage from '@/pages/LobbyPage';
 import RoomPage from '@/pages/RoomPage';
@@ -32,6 +34,14 @@ export function App() {
             <ProtectedRoute>
               <SavedTracksPage />
             </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <AdminRoute>
+              <AdminDashboardPage />
+            </AdminRoute>
           }
         />
         <Route path="/auth" element={<AuthPage />} />

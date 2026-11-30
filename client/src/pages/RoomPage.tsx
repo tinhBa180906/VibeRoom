@@ -9,6 +9,7 @@ import {
   Copy,
   Crown,
   EyeOff,
+  Flag,
   Globe,
   KeyRound,
   ListMusic,
@@ -31,6 +32,7 @@ import { PlayerBar } from '@/components/features/player/PlayerBar';
 import { PomodoroWidget } from '@/components/features/pomodoro/PomodoroWidget';
 import { QueueList } from '@/components/features/queue/QueueList';
 import { CreateRoomModal } from '@/components/features/room/CreateRoomModal';
+import { ReportModal } from '@/components/features/room/ReportModal';
 import {
   Avatar,
   Badge,
@@ -112,6 +114,11 @@ export function RoomPage() {
   const [copied, setCopied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: 'USER' | 'ROOM';
+    targetId: string;
+    targetLabel: string;
+  } | null>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
 
@@ -637,6 +644,24 @@ export function RoomPage() {
             )}
           </Button>
 
+          <Tooltip content="Báo cáo phòng vi phạm">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() =>
+                setReportTarget({
+                  targetType: 'ROOM',
+                  targetId: activeRoom.id,
+                  targetLabel: `${activeRoom.title} (#${activeRoom.roomCode})`,
+                })
+              }
+              aria-label="Báo cáo phòng"
+              className="h-8 w-8 text-text-muted hover:text-danger"
+            >
+              <Flag className="h-4 w-4" />
+            </Button>
+          </Tooltip>
+
           <Tooltip content="Rời khỏi phòng">
             <Button
               variant="ghost"
@@ -787,6 +812,18 @@ export function RoomPage() {
 
       <CreateRoomModal open={createOpen} onOpenChange={setCreateOpen} />
 
+      {reportTarget && (
+        <ReportModal
+          open={Boolean(reportTarget)}
+          onOpenChange={(next) => {
+            if (!next) setReportTarget(null);
+          }}
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetLabel={reportTarget.targetLabel}
+        />
+      )}
+
       {/* Participants & Host Moderation Dialog */}
       <Dialog open={membersOpen} onOpenChange={setMembersOpen}>
         <DialogContent onClose={() => setMembersOpen(false)}>
@@ -828,45 +865,70 @@ export function RoomPage() {
                     </div>
                   </div>
 
-                  {activeIsHost && !isSelf && (
+                  {!isSelf && (
                     <div className="flex items-center gap-1 shrink-0">
-                      <Tooltip content="Chuyển quyền Host">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleTransferHost(p.userId)}
-                          aria-label={`Chuyển quyền Host cho ${p.username}`}
-                          className="h-7 w-7 text-accent hover:bg-accent/15"
-                        >
-                          <Crown className="h-3.5 w-3.5" />
-                        </Button>
-                      </Tooltip>
+                      {activeIsHost && (
+                        <>
+                          <Tooltip content="Chuyển quyền Host">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleTransferHost(p.userId)}
+                              aria-label={`Chuyển quyền Host cho ${p.username}`}
+                              className="h-7 w-7 text-accent hover:bg-accent/15"
+                            >
+                              <Crown className="h-3.5 w-3.5" />
+                            </Button>
+                          </Tooltip>
 
-                      <Tooltip content={p.isMuted ? 'Mở lại chat' : 'Tắt chat'}>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleMuteMember(p.userId, !p.isMuted)}
-                          aria-label={p.isMuted ? `Mở chat cho ${p.username}` : `Tắt chat ${p.username}`}
-                          className="h-7 w-7 text-text-muted hover:text-text-primary"
-                        >
-                          {p.isMuted ? (
-                            <Mic className="h-3.5 w-3.5 text-success" />
-                          ) : (
-                            <MicOff className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-                      </Tooltip>
+                          <Tooltip content={p.isMuted ? 'Mở lại chat' : 'Tắt chat'}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleMuteMember(p.userId, !p.isMuted)}
+                              aria-label={
+                                p.isMuted ? `Mở chat cho ${p.username}` : `Tắt chat ${p.username}`
+                              }
+                              className="h-7 w-7 text-text-muted hover:text-text-primary"
+                            >
+                              {p.isMuted ? (
+                                <Mic className="h-3.5 w-3.5 text-success" />
+                              ) : (
+                                <MicOff className="h-3.5 w-3.5" />
+                              )}
+                            </Button>
+                          </Tooltip>
 
-                      <Tooltip content="Mời ra khỏi phòng">
+                          <Tooltip content="Mời ra khỏi phòng">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleKickMember(p.userId)}
+                              aria-label={`Mời ${p.username} ra khỏi phòng`}
+                              className="h-7 w-7 text-danger hover:bg-danger/15"
+                            >
+                              <UserX className="h-3.5 w-3.5" />
+                            </Button>
+                          </Tooltip>
+                        </>
+                      )}
+
+                      <Tooltip content="Báo cáo thành viên">
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => handleKickMember(p.userId)}
-                          aria-label={`Mời ${p.username} ra khỏi phòng`}
-                          className="h-7 w-7 text-danger hover:bg-danger/15"
+                          onClick={() => {
+                            setMembersOpen(false);
+                            setReportTarget({
+                              targetType: 'USER',
+                              targetId: p.userId,
+                              targetLabel: `@${p.username}`,
+                            });
+                          }}
+                          aria-label={`Báo cáo ${p.username}`}
+                          className="h-7 w-7 text-text-muted hover:text-danger"
                         >
-                          <UserX className="h-3.5 w-3.5" />
+                          <Flag className="h-3.5 w-3.5" />
                         </Button>
                       </Tooltip>
                     </div>

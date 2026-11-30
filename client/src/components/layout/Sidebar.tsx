@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Shield,
   Sparkles,
   UserPlus,
 } from 'lucide-react';
@@ -77,6 +78,7 @@ export function Sidebar({
   const navItems = [
     { label: 'Khám phá phòng', to: '/', icon: Compass },
     { label: 'Nhạc đã lưu', to: '/saved', icon: Bookmark },
+    ...(user?.role === 'ADMIN' ? [{ label: 'Quản trị', to: '/admin', icon: Shield }] : []),
   ];
 
   return (
