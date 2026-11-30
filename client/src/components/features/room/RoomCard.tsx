@@ -1,11 +1,11 @@
 import { useNavigate } from 'react-router-dom';
-import { Globe, Headphones, Lock, Music2, Users } from 'lucide-react';
+import { Globe, Headphones, Lock, Radio, Users } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { MockRoom } from '@/types/ui';
+import { getRoomThemeGradient, RoomSummary } from '@/services/room.service';
 
 export interface RoomCardProps {
-  room: MockRoom;
+  room: RoomSummary;
 }
 
 export function RoomCard({ room }: RoomCardProps) {
@@ -19,11 +19,10 @@ export function RoomCard({ room }: RoomCardProps) {
         'hover:border-border-accent hover:-translate-y-0.5 hover:shadow-glow-primary',
       )}
     >
-      {/* Subtle Theme Header Banner */}
       <div
         className={cn(
           'relative h-24 w-full bg-gradient-to-br p-4 flex flex-col justify-between',
-          room.themeGradient,
+          getRoomThemeGradient(room.themeId),
         )}
       >
         <div className="flex items-center justify-between gap-2">
@@ -42,23 +41,22 @@ export function RoomCard({ room }: RoomCardProps) {
         </div>
 
         <div className="flex items-center justify-between text-xs text-text-secondary">
-          <span className="truncate font-medium">Host: {room.hostName}</span>
+          <span className="truncate font-medium">Host: @{room.host.username}</span>
           <span className="inline-flex items-center gap-1 font-mono text-[11px] bg-black/35 px-2 py-0.5 rounded-full">
             <Users className="h-3 w-3 text-primary-hover" />
-            {room.listenersCount}/{room.maxListeners}
+            {room.participantCount}/{room.maxParticipants}
           </span>
         </div>
       </div>
 
-      {/* Card Body */}
       <div className="p-4 space-y-3">
         <div>
           <h3 className="truncate text-sm font-semibold text-text-primary group-hover:text-primary-hover transition-colors">
             {room.title}
           </h3>
           <p className="mt-1 flex items-center gap-1.5 truncate text-xs text-text-muted">
-            <Music2 className="h-3.5 w-3.5 shrink-0 text-accent" />
-            <span className="truncate">{room.currentTrackTitle}</span>
+            <Radio className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="truncate">Đang hoạt động • Sẵn sàng đồng bộ</span>
           </p>
         </div>
 

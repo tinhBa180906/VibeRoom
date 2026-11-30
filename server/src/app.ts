@@ -7,6 +7,7 @@ import { prisma } from './config/prisma';
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware';
 import { apiLimiter } from './middlewares/rateLimit.middleware';
 import authRoutes from './routes/auth.routes';
+import roomRoutes from './routes/room.routes';
 
 const app = express();
 
@@ -42,6 +43,7 @@ app.get('/api/health', async (_req, res) => {
 
 // Feature Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/rooms', roomRoutes);
 
 // 404 & Global Error Handler
 app.use(notFoundHandler);

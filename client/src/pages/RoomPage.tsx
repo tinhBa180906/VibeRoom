@@ -1,12 +1,16 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
+  AlertCircle,
+  ArrowLeft,
   Check,
   Copy,
-  Crown,
   EyeOff,
   Globe,
+  KeyRound,
   ListMusic,
+  Loader2,
   Lock,
   MessageSquare,
   Radio,
@@ -24,6 +28,12 @@ import {
   Avatar,
   Badge,
   Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
   Tabs,
   TabsContent,
   TabsList,
@@ -31,14 +41,17 @@ import {
   Tooltip,
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { getApiErrorCode, getApiErrorMessage } from '@/services/api';
+import { getRoomThemeGradient, roomService } from '@/services/room.service';
 import { FloatingReaction, MockChatMessage, MockQueueItem } from '@/types/ui';
-import { MOCK_MESSAGES, MOCK_QUEUE, MOCK_ROOMS } from '@/utils/mockData';
+import { MOCK_MESSAGES, MOCK_QUEUE } from '@/utils/mockData';
 
 export function RoomPage() {
-  const { roomCode } = useParams<{ roomCode: string }>();
-  const room = MOCK_ROOMS.find((r) => r.roomCode === roomCode) ?? MOCK_ROOMS[0];
+  const { roomCode = '' } = useParams<{ roomCode: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const inviteCodeParam = searchParams.get('inviteCode') ?? '';
 
-  const [isHost, setIsHost] = useState(true);
+  const [inviteInput, setInviteInput] = useState(inviteCodeParam);
   const [isPlaying, setIsPlaying] = useState(true);
   const [zenMode, setZenMode] = useState(false);
   const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
@@ -48,6 +61,112 @@ export function RoomPage() {
   const [copied, setCopied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
 
+  const {
+    data: room,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ['room', roomCode, inviteCodeParam],
+    queryFn: () => roomService.getRoomByCode(roomCode, inviteCodeParam || undefined),
+    enabled: Boolean(roomCode),
+    retry: false,
+  });
+
+  const errorCode = isError ? getApiErrorCode(error) : undefined;
+
+  const handleSubmitInvite = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inviteInput.trim().toUpperCase();
+    if (!trimmed) return;
+    setSearchParams({ inviteCode: trimmed });
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-background text-text-muted">
+        <div className="flex items-center gap-2 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin text-primary-hover" />
+          <span>Đang kết nối vào phòng #{roomCode}...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (isError && errorCode === 'INVALID_INVITE_CODE') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md border-border-strong">
+          <CardHeader className="text-center space-y-2">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/15 border border-accent/40 text-accent-hover">
+              <KeyRound className="h-6 w-6" />
+            </div>
+            <CardTitle>Phòng riêng tư (#{roomCode})</CardTitle>
+            <CardDescription>
+              Vui lòng nhập mã mời từ Chủ phòng để truy cập không gian này.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {inviteCodeParam && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>Mã mời không hợp lệ, vui lòng kiểm tra lại.</span>
+              </div>
+            )}
+            <form onSubmit={handleSubmitInvite} className="space-y-3">
+              <Input
+                value={inviteInput}
+                onChange={(e) => setInviteInput(e.target.value.toUpperCase())}
+                placeholder="Nhập mã mời (ví dụ: VIBE2026)"
+                maxLength={16}
+                required
+                className="font-mono uppercase text-center tracking-widest"
+              />
+              <Button type="submit" variant="primary" size="lg" className="w-full">
+                Xác nhận mã mời
+              </Button>
+            </form>
+            <div className="text-center">
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1 text-xs text-text-muted hover:text-text-primary"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Quay lại Sảnh chờ
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (isError || !room) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md border-danger/40 text-center p-6 space-y-4">
+          <AlertCircle className="mx-auto h-10 w-10 text-danger" />
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-text-primary">Không thể truy cập phòng</h2>
+            <p className="text-xs text-text-muted">
+              {getApiErrorMessage(error, 'Phòng không tồn tại hoặc đã đóng.')}
+            </p>
+          </div>
+          <Link to="/">
+            <Button variant="primary" size="md">
+              <ArrowLeft className="h-4 w-4" />
+              Về Sảnh chờ
+            </Button>
+          </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  const isHost = room.isHost;
   const currentTrack = queue.find((q) => q.status === 'PLAYING') ?? queue[0];
 
   const handleToggleUpvote = (id: string) => {
@@ -71,7 +190,7 @@ export function RoomPage() {
       title: `Bài hát đề xuất (${isSoundCloud ? 'SoundCloud' : 'YouTube'})`,
       sourceType: isSoundCloud ? 'SOUNDCLOUD' : 'YOUTUBE',
       durationSec: 210,
-      addedBy: 'Minh Anh',
+      addedBy: room.host.username,
       upvotesCount: 1,
       hasUpvoted: true,
       status: 'WAITING',
@@ -102,7 +221,7 @@ export function RoomPage() {
       {
         id: `m-${Date.now()}`,
         type: 'TEXT',
-        username: 'minh_chill',
+        username: 'you',
         content,
         timestamp,
       },
@@ -119,6 +238,11 @@ export function RoomPage() {
   };
 
   const handleCopyInvite = () => {
+    const shareUrl =
+      room.isPrivate && room.inviteCode
+        ? `${window.location.origin}/room/${room.roomCode}?inviteCode=${room.inviteCode}`
+        : `${window.location.origin}/room/${room.roomCode}`;
+    void navigator.clipboard?.writeText(shareUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -142,40 +266,39 @@ export function RoomPage() {
               </Badge>
             )}
             <Badge variant="primary">{room.genreTag}</Badge>
+            {isHost && <Badge variant="accent">Host</Badge>}
           </div>
           <div className="flex items-center gap-2 text-xs text-text-muted">
             <span className="font-mono">#{room.roomCode}</span>
             <span>•</span>
-            <span>{room.listenersCount} người đang nghe</span>
+            <span>
+              {room.participantCount}/{room.maxParticipants} thành viên
+            </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Member Avatars */}
+          {/* Real Participants Avatars */}
           <div className="hidden sm:flex items-center -space-x-2 mr-1">
-            <Avatar name={room.hostName} size="sm" isHost status="listening" />
-            <Avatar name="Minh Anh" size="sm" status="listening" />
-            <Avatar name="Hoàng Nam" size="sm" status="online" />
-            <span className="ml-3 font-mono text-[11px] text-text-muted">+{room.listenersCount - 3}</span>
+            {room.participants.slice(0, 4).map((p) => (
+              <Avatar
+                key={p.id}
+                src={p.avatarUrl ?? undefined}
+                name={p.username}
+                size="sm"
+                isHost={p.isHost}
+                status="listening"
+              />
+            ))}
+            {room.participants.length > 4 && (
+              <span className="ml-3 font-mono text-[11px] text-text-muted">
+                +{room.participants.length - 4}
+              </span>
+            )}
           </div>
 
-          {/* Shared Pomodoro */}
           <PomodoroWidget isHost={isHost} />
 
-          {/* Demo Role Switcher (Local UI Test) */}
-          <Tooltip content="Chuyển vai trò thử nghiệm giao diện Host / Listener">
-            <Button
-              variant={isHost ? 'secondary' : 'outline'}
-              size="sm"
-              onClick={() => setIsHost((v) => !v)}
-              className="h-8 text-xs"
-            >
-              <Crown className={cn('h-3.5 w-3.5', isHost ? 'text-accent' : 'text-text-subtle')} />
-              {isHost ? 'Host' : 'Listener'}
-            </Button>
-          </Tooltip>
-
-          {/* Zen Mode */}
           <Tooltip content={zenMode ? 'Hiện khung Chat & Hàng chờ' : 'Bật Zen Mode (ẩn khung phải)'}>
             <Button
               variant={zenMode ? 'primary' : 'ghost'}
@@ -188,7 +311,6 @@ export function RoomPage() {
             </Button>
           </Tooltip>
 
-          {/* Share Room */}
           <Button variant="outline" size="sm" onClick={handleCopyInvite} className="h-8 text-xs">
             {copied ? (
               <>
@@ -209,13 +331,11 @@ export function RoomPage() {
       <section
         className={cn(
           'relative flex-1 min-h-[220px] overflow-hidden rounded-2xl border border-border-strong bg-gradient-to-br p-6 flex flex-col items-center justify-center text-center shadow-glass',
-          room.themeGradient,
+          getRoomThemeGradient(room.themeId),
         )}
       >
-        {/* Subtle decorative glow */}
         <div className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full bg-primary/20 blur-3xl" />
 
-        {/* Audio Visualizer Bars */}
         <div className="relative z-10 mb-5 flex h-16 items-end gap-1.5" aria-hidden="true">
           {[0.55, 0.9, 0.45, 1, 0.7, 0.85, 0.5, 0.95, 0.6].map((height, idx) => (
             <span
@@ -238,15 +358,14 @@ export function RoomPage() {
             <span>{isPlaying ? 'Đang phát đồng bộ trực tiếp' : 'Đang tạm dừng'}</span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold text-text-primary">
-            {currentTrack?.title ?? room.currentTrackTitle}
+            {currentTrack?.title ?? 'Chưa có bài hát nào trong hàng chờ'}
           </h2>
           <p className="text-xs text-text-muted">
-            Chủ phòng: <span className="text-text-secondary font-medium">{room.hostName}</span> •
-            Nhúng trình phát YouTube / SoundCloud sẽ hiển thị tại đây
+            Chủ phòng: <span className="text-text-secondary font-medium">@{room.host.username}</span>{' '}
+            • Đồng bộ phát nhạc Socket.IO sẽ kết nối ở Chặng 5.2
           </p>
         </div>
 
-        {/* Floating Reactions Overlay */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           {reactions.map((r) => (
             <span
@@ -259,12 +378,10 @@ export function RoomPage() {
           ))}
         </div>
 
-        {/* Floating Reactions Bar */}
         <div className="relative z-10 mt-6">
           <ReactionBar onReact={handleReact} />
         </div>
 
-        {/* Invite code pill for private rooms */}
         {room.isPrivate && room.inviteCode && (
           <button
             type="button"
@@ -272,22 +389,20 @@ export function RoomPage() {
             className="relative z-10 mt-3 inline-flex items-center gap-1.5 rounded-full bg-black/40 border border-border px-3 py-1 font-mono text-[11px] text-accent-hover hover:bg-black/60 cursor-pointer"
           >
             <Copy className="h-3 w-3" />
-            Mã mời: {room.inviteCode}
+            Mã mời (Host): {room.inviteCode}
           </button>
         )}
       </section>
 
-      {/* Player Controls */}
       <PlayerBar
-        trackTitle={currentTrack?.title ?? room.currentTrackTitle}
-        sourceType={currentTrack?.sourceType ?? room.currentTrackSource}
+        trackTitle={currentTrack?.title ?? 'Chưa có bài hát'}
+        sourceType={currentTrack?.sourceType ?? 'YOUTUBE'}
         isHost={isHost}
         isPlaying={isPlaying}
         onTogglePlay={() => setIsPlaying((v) => !v)}
         onSkip={handleSkipTrack}
       />
 
-      {/* Ambient Mixer */}
       <AmbientMixer />
     </div>
   );

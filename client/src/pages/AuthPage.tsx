@@ -1,24 +1,58 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Headphones, Lock, Mail, User } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AlertCircle, ArrowLeft, Headphones, Loader2, Lock, Mail, User } from 'lucide-react';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { getApiErrorMessage } from '@/services/api';
+import { useAuthStore } from '@/stores/authStore';
+
+interface LocationState {
+  from?: { pathname: string; search?: string };
+}
 
 export function AuthPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login, register, isLoading } = useAuthStore();
+
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('');
+  const [emailOrLogin, setEmailOrLogin] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const state = location.state as LocationState | null;
+  const redirectTarget = state?.from
+    ? `${state.from.pathname}${state.from.search ?? ''}`
+    : '/';
+
+  const handleModeChange = (nextMode: 'login' | 'register') => {
+    setMode(nextMode);
+    setErrorMessage(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    navigate('/');
+    setErrorMessage(null);
+
+    try {
+      if (mode === 'login') {
+        await login({ login: emailOrLogin.trim(), password });
+      } else {
+        await register({
+          email: emailOrLogin.trim(),
+          username: username.trim(),
+          password,
+        });
+      }
+      navigate(redirectTarget, { replace: true });
+    } catch (err) {
+      setErrorMessage(getApiErrorMessage(err));
+    }
   };
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background p-4 overflow-hidden">
-      {/* Subtle Midnight Ambient Glow */}
       <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-primary/15 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-40 right-1/4 h-80 w-80 rounded-full bg-accent/10 blur-3xl" />
 
@@ -43,11 +77,10 @@ export function AuthPage() {
               Nghe nhạc đồng bộ thời gian thực &amp; thư giãn cùng bạn bè
             </CardDescription>
 
-            {/* Mode Switcher */}
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-background/70 p-1 border border-border mt-2">
               <button
                 type="button"
-                onClick={() => setMode('login')}
+                onClick={() => handleModeChange('login')}
                 className={cn(
                   'rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer',
                   mode === 'login'
@@ -59,7 +92,7 @@ export function AuthPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode('register')}
+                onClick={() => handleModeChange('register')}
                 className={cn(
                   'rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer',
                   mode === 'register'
@@ -73,6 +106,16 @@ export function AuthPage() {
           </CardHeader>
 
           <CardContent className="space-y-4">
+            {errorMessage && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-3.5">
               {mode === 'register' && (
                 <div className="space-y-1.5">
@@ -86,6 +129,8 @@ export function AuthPage() {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       required
+                      minLength={3}
+                      maxLength={30}
                       placeholder="minh_chill"
                       className="pl-9"
                     />
@@ -95,17 +140,17 @@ export function AuthPage() {
 
               <div className="space-y-1.5">
                 <label htmlFor="email" className="block text-xs font-medium text-text-secondary">
-                  Email
+                  {mode === 'login' ? 'Email hoặc Username' : 'Email'}
                 </label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-subtle" />
                   <Input
                     id="email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    type={mode === 'register' ? 'email' : 'text'}
+                    value={emailOrLogin}
+                    onChange={(e) => setEmailOrLogin(e.target.value)}
                     required
-                    placeholder="you@example.com"
+                    placeholder={mode === 'login' ? 'you@example.com hoặc minh_chill' : 'you@example.com'}
                     className="pl-9"
                   />
                 </div>
@@ -124,13 +169,14 @@ export function AuthPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     minLength={8}
-                    placeholder="Tối thiểu 8 ký tự"
+                    placeholder="Tối thiểu 8 ký tự (chữ hoa, thường, số)"
                     className="pl-9"
                   />
                 </div>
               </div>
 
-              <Button type="submit" variant="primary" size="lg" className="w-full">
+              <Button type="submit" variant="primary" size="lg" disabled={isLoading} className="w-full">
+                {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
               </Button>
             </form>
@@ -147,7 +193,8 @@ export function AuthPage() {
               type="button"
               variant="outline"
               size="lg"
-              onClick={() => navigate('/')}
+              disabled
+              title="Cần cấu hình Google Client ID trên môi trường thật"
               className="w-full"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
