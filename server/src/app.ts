@@ -1,0 +1,50 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { env } from './config/env';
+import { prisma } from './config/prisma';
+import { errorHandler, notFoundHandler } from './middlewares/error.middleware';
+import { apiLimiter } from './middlewares/rateLimit.middleware';
+import authRoutes from './routes/auth.routes';
+
+const app = express();
+
+// Trust first proxy when deployed behind reverse proxy (Render/Railway/Nginx)
+app.set('trust proxy', 1);
+
+// Security headers & CORS
+app.use(helmet());
+app.use(
+  cors({
+    origin: env.CLIENT_URL,
+    credentials: true,
+  }),
+);
+
+// Body & Cookie parsing (strict 10kb JSON limit to prevent payload abuse)
+app.use(express.json({ limit: '10kb' }));
+app.use(cookieParser());
+
+// General API rate limit
+app.use('/api', apiLimiter);
+
+// Health check (verifies PostgreSQL/Supabase connectivity via Prisma)
+app.get('/api/health', async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  res.status(200).json({
+    success: true,
+    status: 'ok',
+    service: 'viberoom-server',
+    database: 'connected',
+  });
+});
+
+// Feature Routes
+app.use('/api/auth', authRoutes);
+
+// 404 & Global Error Handler
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+export default app;

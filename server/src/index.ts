@@ -1,16 +1,18 @@
-import express from 'express';
+import app from './app';
+import { env } from './config/env';
+import { prisma } from './config/prisma';
 
-const app = express();
-const PORT = process.env.PORT || 3001;
-
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'viberoom-server' });
+const server = app.listen(env.PORT, () => {
+  console.log(`VibeRoom server listening on port ${env.PORT} (${env.NODE_ENV})`);
 });
 
-if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+async function shutdown(signal: string): Promise<void> {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
   });
 }
 
-export default app;
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
