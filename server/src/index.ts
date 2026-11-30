@@ -1,16 +1,24 @@
+import http from 'http';
 import app from './app';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
+import { createSocketServer, stateStore } from './sockets';
 
-const server = app.listen(env.PORT, () => {
-  console.log(`VibeRoom server listening on port ${env.PORT} (${env.NODE_ENV})`);
+const httpServer = http.createServer(app);
+const io = createSocketServer(httpServer);
+
+httpServer.listen(env.PORT, () => {
+  console.log(`VibeRoom HTTP + Socket.IO server listening on port ${env.PORT} (${env.NODE_ENV})`);
 });
 
 async function shutdown(signal: string): Promise<void> {
   console.log(`Received ${signal}, shutting down gracefully...`);
-  server.close(async () => {
-    await prisma.$disconnect();
-    process.exit(0);
+  io.close(() => {
+    httpServer.close(async () => {
+      await stateStore.disconnect();
+      await prisma.$disconnect();
+      process.exit(0);
+    });
   });
 }
 

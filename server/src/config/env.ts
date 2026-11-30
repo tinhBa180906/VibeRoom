@@ -13,6 +13,10 @@ const envSchema = z.object({
   BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
   CLIENT_URL: z.string().url('CLIENT_URL phải là URL hợp lệ').default('http://localhost:5173'),
   GOOGLE_CLIENT_ID: z.string().optional(),
+  REDIS_URL: z.string().optional(),
+  HOST_DISCONNECT_GRACE_MS: z.coerce.number().int().positive().default(30_000),
+  EMPTY_ROOM_CLOSE_MS: z.coerce.number().int().positive().default(300_000),
+  PLAYER_ERROR_SKIP_MS: z.coerce.number().int().positive().default(3_000),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(100),
 });

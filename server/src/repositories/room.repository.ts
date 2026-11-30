@@ -60,6 +60,66 @@ export class RoomRepository {
     });
   }
 
+  async findById(roomId: string): Promise<RoomWithDetails | null> {
+    return prisma.room.findUnique({
+      where: { id: roomId },
+      include: ROOM_WITH_DETAILS_INCLUDE,
+    });
+  }
+
+  async upsertParticipantJoin(roomId: string, userId: string): Promise<RoomWithDetails | null> {
+    await prisma.roomParticipant.upsert({
+      where: { roomId_userId: { roomId, userId } },
+      create: {
+        roomId,
+        userId,
+        isMuted: false,
+        joinedAt: new Date(),
+        leftAt: null,
+      },
+      update: {
+        leftAt: null,
+        joinedAt: new Date(),
+      },
+    });
+    return this.findById(roomId);
+  }
+
+  async markParticipantLeft(roomId: string, userId: string): Promise<RoomWithDetails | null> {
+    await prisma.roomParticipant.updateMany({
+      where: { roomId, userId, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+    return this.findById(roomId);
+  }
+
+  async setParticipantMuted(
+    roomId: string,
+    userId: string,
+    isMuted: boolean,
+  ): Promise<RoomWithDetails | null> {
+    await prisma.roomParticipant.updateMany({
+      where: { roomId, userId },
+      data: { isMuted },
+    });
+    return this.findById(roomId);
+  }
+
+  async transferHost(roomId: string, newHostId: string): Promise<RoomWithDetails | null> {
+    await prisma.room.update({
+      where: { id: roomId },
+      data: { hostId: newHostId },
+    });
+    return this.findById(roomId);
+  }
+
+  async closeRoom(roomId: string): Promise<void> {
+    await prisma.room.updateMany({
+      where: { id: roomId, status: 'ACTIVE' },
+      data: { status: 'CLOSED' },
+    });
+  }
+
   async listPublicActiveRooms(params: {
     search?: string;
     genre?: string;
