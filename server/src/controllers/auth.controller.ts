@@ -11,13 +11,20 @@ import {
 
 const AUTH_COOKIE_NAME = 'viberoom_token';
 
+function getBaseCookieOptions() {
+  const isProd = env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
+    secure: isProd,
+    path: '/',
+  };
+}
+
 function setAuthCookie(res: Response, token: string): void {
   res.cookie(AUTH_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    ...getBaseCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: '/',
   });
 }
 
@@ -85,12 +92,7 @@ export class AuthController {
   }
 
   async logout(_req: Request, res: Response): Promise<void> {
-    res.clearCookie(AUTH_COOKIE_NAME, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: env.NODE_ENV === 'production',
-      path: '/',
-    });
+    res.clearCookie(AUTH_COOKIE_NAME, getBaseCookieOptions());
 
     res.status(200).json({
       success: true,

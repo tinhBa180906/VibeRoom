@@ -1,6 +1,6 @@
 import { Server as HttpServer } from 'http';
 import { Server } from 'socket.io';
-import { env } from '../config/env';
+import { isOriginAllowed } from '../config/env';
 import { socketAuthMiddleware } from './auth.middleware';
 import { registerChatHandlers } from './handlers/chat.handler';
 import { registerModerationHandlers } from './handlers/moderation.handler';
@@ -17,7 +17,13 @@ export function createSocketServer(
 ): AppServer {
   const io: AppServer = new Server(httpServer, {
     cors: {
-      origin: env.CLIENT_URL,
+      origin: (origin, callback) => {
+        if (isOriginAllowed(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error('Origin not allowed by CORS'));
+        }
+      },
       credentials: true,
     },
     transports: ['websocket', 'polling'],
