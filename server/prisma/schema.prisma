@@ -1,12 +1,9 @@
-// ============================================
-// VibeRoom — Prisma Schema (Placeholder)
-// ============================================
-// Đây là file schema Prisma khởi tạo.
-// Sẽ được mở rộng dựa trên ERD trong docs/diagrams/VibeRoom_ERD_DIagram.png
-//
-// Chạy lệnh sau để đồng bộ schema lên Supabase:
-//   npx prisma migrate dev --name init
-//   npx prisma generate
+// ============================================================================
+// VibeRoom — Prisma Schema
+// ============================================================================
+// Được ánh xạ từ docs/diagrams/VibeRoom_ERD_DIagram.png
+// và đối chiếu với docs/srs/VibeRoom_SRS_Professional_v2.0.docx
+// ============================================================================
 
 generator client {
   provider = "prisma-client-js"
@@ -18,12 +15,261 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-// TODO: Định nghĩa models dựa trên ERD
-// Ví dụ cấu trúc sẽ bao gồm:
-// - User (người dùng, hồ sơ, OAuth)
-// - Room (phòng nghe nhạc)
-// - RoomMember (thành viên trong phòng)
-// - Track / QueueItem (hàng chờ nhạc)
-// - Message (tin nhắn chat)
-// - Friendship (quan hệ bạn bè)
-// - SavedTrack (bài hát yêu thích)
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum UserRole {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum AccountStatus {
+  ACTIVE
+  BANNED
+
+  @@map("account_status")
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+
+  @@map("friendship_status")
+}
+
+enum RoomStatus {
+  ACTIVE
+  CLOSED
+
+  @@map("room_status")
+}
+
+enum QueueSourceType {
+  YOUTUBE
+  SOUNDCLOUD
+  PRESET
+
+  @@map("queue_source_type")
+}
+
+enum QueueItemStatus {
+  WAITING
+  PLAYING
+  PLAYED
+
+  @@map("queue_item_status")
+}
+
+enum MessageType {
+  TEXT
+  SYSTEM
+
+  @@map("message_type")
+}
+
+enum TrackSourceType {
+  YOUTUBE
+  SOUNDCLOUD
+
+  @@map("track_source_type")
+}
+
+enum ReportTargetType {
+  USER
+  ROOM
+
+  @@map("report_target_type")
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+
+  @@map("report_status")
+}
+
+// ----------------------------------------------------------------------------
+// MODELS
+// ----------------------------------------------------------------------------
+
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  username        String        @unique @db.VarChar(30)
+  email           String        @unique @db.VarChar(120)
+  passwordHash    String?       @map("password_hash") @db.VarChar(255)
+  avatarUrl       String?       @map("avatar_url") @db.Text
+  role            UserRole      @default(USER)
+  accountStatus   AccountStatus @default(ACTIVE) @map("account_status")
+  favoriteGenres  Json          @default("[]") @map("favorite_genres") @db.JsonB
+  statusNote      String?       @map("status_note") @db.VarChar(60)
+  statusExpiresAt DateTime?     @map("status_expires_at") @db.Timestamptz()
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+
+  // Relations
+  hostedRooms         Room[]            @relation("RoomHost")
+  sentFriendships     Friendship[]      @relation("FriendshipRequester")
+  receivedFriendships Friendship[]      @relation("FriendshipAddressee")
+  roomParticipations  RoomParticipant[]
+  addedQueueItems     QueueItem[]
+  messages            Message[]
+  savedTracks         SavedTrack[]
+  presetTracks        PresetTrack[]
+  filedReports        Report[]          @relation("ReportReporter")
+  resolvedReports     Report[]          @relation("ReportResolver")
+
+  @@index([email])
+  @@map("users")
+}
+
+model Friendship {
+  id          String           @id @default(uuid()) @db.Uuid
+  requesterId String           @map("requester_id") @db.Uuid
+  addresseeId String           @map("addressee_id") @db.Uuid
+  status      FriendshipStatus @default(PENDING)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz()
+
+  // Relations
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId])
+  @@map("friendships")
+}
+
+model Room {
+  id         String     @id @default(uuid()) @db.Uuid
+  roomCode   String     @unique @map("room_code") @db.VarChar(12)
+  hostId     String     @map("host_id") @db.Uuid
+  title      String     @db.VarChar(50)
+  genreTag   String     @map("genre_tag") @db.VarChar(30)
+  isPrivate  Boolean    @default(false) @map("is_private")
+  inviteCode String?    @map("invite_code") @db.VarChar(16)
+  themeId    String     @default("default") @map("theme_id") @db.VarChar(30)
+  status     RoomStatus @default(ACTIVE)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz()
+
+  // Relations
+  host         User              @relation("RoomHost", fields: [hostId], references: [id], onDelete: Restrict)
+  participants RoomParticipant[]
+  queueItems   QueueItem[]
+  messages     Message[]
+
+  @@index([hostId])
+  @@index([inviteCode])
+  @@index([status, isPrivate])
+  @@map("rooms")
+}
+
+model RoomParticipant {
+  id       String    @id @default(uuid()) @db.Uuid
+  roomId   String    @map("room_id") @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  isMuted  Boolean   @default(false) @map("is_muted")
+  joinedAt DateTime  @default(now()) @map("joined_at") @db.Timestamptz()
+  leftAt   DateTime? @map("left_at") @db.Timestamptz()
+
+  // Relations
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([roomId, leftAt])
+  @@index([userId])
+  @@map("room_participants")
+}
+
+model QueueItem {
+  id           String          @id @default(uuid()) @db.Uuid
+  roomId       String          @map("room_id") @db.Uuid
+  addedBy      String          @map("added_by") @db.Uuid
+  sourceType   QueueSourceType @map("source_type")
+  trackUrl     String          @map("track_url") @db.Text
+  trackTitle   String          @map("track_title") @db.VarChar(200)
+  durationSec  Int             @map("duration_sec")
+  upvotesCount Int             @default(0) @map("upvotes_count")
+  status       QueueItemStatus @default(WAITING)
+  orderIndex   Int             @map("order_index")
+
+  // Relations
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [addedBy], references: [id], onDelete: Cascade)
+
+  @@index([roomId, status, orderIndex])
+  @@index([roomId, addedBy])
+  @@map("queue_items")
+}
+
+model Message {
+  id          String      @id @default(uuid()) @db.Uuid
+  roomId      String      @map("room_id") @db.Uuid
+  userId      String?     @map("user_id") @db.Uuid
+  messageType MessageType @default(TEXT) @map("message_type")
+  content     String      @db.Text
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+
+  // Relations
+  room Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, createdAt])
+  @@map("messages")
+}
+
+model SavedTrack {
+  id           String          @id @default(uuid()) @db.Uuid
+  userId       String          @map("user_id") @db.Uuid
+  sourceType   TrackSourceType @map("source_type")
+  trackUrl     String          @map("track_url") @db.Text
+  trackTitle   String          @map("track_title") @db.VarChar(200)
+  thumbnailUrl String?         @map("thumbnail_url") @db.Text
+  savedAt      DateTime        @default(now()) @map("saved_at") @db.Timestamptz()
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, trackUrl])
+  @@index([userId])
+  @@map("saved_tracks")
+}
+
+model PresetTrack {
+  id           String          @id @default(uuid()) @db.Uuid
+  createdBy    String          @map("created_by") @db.Uuid
+  title        String          @db.VarChar(150)
+  genreTag     String          @map("genre_tag") @db.VarChar(30)
+  sourceType   TrackSourceType @map("source_type")
+  trackUrl     String          @map("track_url") @db.Text
+  thumbnailUrl String?         @map("thumbnail_url") @db.Text
+  isActive     Boolean         @default(true) @map("is_active")
+
+  // Relations
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([isActive, genreTag])
+  @@map("preset_tracks")
+}
+
+model Report {
+  id         String           @id @default(uuid()) @db.Uuid
+  reporterId String           @map("reporter_id") @db.Uuid
+  resolvedBy String?          @map("resolved_by") @db.Uuid
+  targetType ReportTargetType @map("target_type")
+  targetId   String           @map("target_id") @db.Uuid
+  reason     String           @db.Text
+  status     ReportStatus     @default(PENDING)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+
+  // Relations
+  reporter User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolver User? @relation("ReportResolver", fields: [resolvedBy], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([targetType, targetId])
+  @@map("reports")
+}
