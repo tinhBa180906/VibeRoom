@@ -25,6 +25,7 @@ export interface PlayerBarProps {
 }
 
 const SYNC_DRIFT_THRESHOLD_SEC = 1.5;
+const AUTO_SEEK_COOLDOWN_MS = 2000;
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
@@ -44,15 +45,18 @@ export function PlayerBar({
 }: PlayerBarProps) {
   const playerRef = useRef<HTMLVideoElement | null>(null);
   const seekDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastHandledSyncTsRef = useRef<number>(0);
+  const lastAutoSeekAtRef = useRef<number>(0);
 
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(currentTrack?.durationSec ?? 0);
-  const [volume, setVolume] = useState(75);
+  const [volume, setVolume] = useState(70);
   const [saved, setSaved] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(isHost);
 
-  const isPlaying = playbackState.status === 'PLAYING' && Boolean(currentTrack);
+  const currentTrackId = currentTrack?.id ?? null;
+  const isPlaying = playbackState.status === 'PLAYING' && Boolean(currentTrackId);
   const effectivePlaying = isPlaying && (isHost || audioUnlocked);
 
   // Clean up debounce timer on unmount
@@ -64,23 +68,40 @@ export function PlayerBar({
     };
   }, []);
 
-  // Drift-compensated sync for Listener (<= 1.5s)
+  // Drift-compensated sync for Listener ONLY when a genuinely new serverTimestamp arrives
+  // with a >= 2000ms cooldown to prevent repeated seek stutter / crackling
   useEffect(() => {
+    if (isHost || !currentTrackId) return;
+    if (playbackState.serverTimestamp === lastHandledSyncTsRef.current) return;
+
     const el = playerRef.current;
-    if (!el || !currentTrack) return;
+    if (!el) return;
+
+    const now = Date.now();
+    if (now - lastAutoSeekAtRef.current < AUTO_SEEK_COOLDOWN_MS) {
+      lastHandledSyncTsRef.current = playbackState.serverTimestamp;
+      return;
+    }
 
     const targetPos =
       playbackState.status === 'PLAYING'
-        ? playbackState.position + Math.max(0, (Date.now() - playbackState.serverTimestamp) / 1000)
+        ? playbackState.position + Math.max(0, (now - playbackState.serverTimestamp) / 1000)
         : playbackState.position;
 
-    if (!isHost) {
-      const current = Number.isFinite(el.currentTime) ? el.currentTime : 0;
-      if (Math.abs(current - targetPos) > SYNC_DRIFT_THRESHOLD_SEC) {
-        el.currentTime = targetPos;
-      }
+    const current = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+    lastHandledSyncTsRef.current = playbackState.serverTimestamp;
+
+    if (Math.abs(current - targetPos) > SYNC_DRIFT_THRESHOLD_SEC) {
+      el.currentTime = targetPos;
+      lastAutoSeekAtRef.current = now;
     }
-  }, [playbackState, isHost, currentTrack]);
+  }, [
+    playbackState.serverTimestamp,
+    playbackState.position,
+    playbackState.status,
+    isHost,
+    currentTrackId,
+  ]);
 
   const handleTogglePlay = () => {
     if (!isHost || !currentTrack) return;
@@ -107,6 +128,7 @@ export function PlayerBar({
 
   const handleResyncClick = () => {
     setAudioUnlocked(true);
+    lastAutoSeekAtRef.current = 0; // Allow immediate manual resync
     setSyncing(true);
     onResync();
     setTimeout(() => setSyncing(false), 600);
@@ -114,6 +136,7 @@ export function PlayerBar({
 
   const handleUnlockAudio = () => {
     setAudioUnlocked(true);
+    lastAutoSeekAtRef.current = 0;
     onResync();
   };
 
@@ -123,26 +146,31 @@ export function PlayerBar({
 
   return (
     <div className="rounded-xl border border-border bg-surface/90 backdrop-blur-xl p-4 shadow-glass space-y-3">
-      {/* Hidden/Compact ReactPlayer Engine (YouTube & SoundCloud) */}
+      {/* Single ReactPlayer instance for the room (YouTube & SoundCloud) */}
       {currentTrack && (
         <div className="sr-only" aria-hidden="true">
           <ReactPlayer
             ref={playerRef}
             src={currentTrack.trackUrl}
             playing={effectivePlaying}
-            volume={volume / 100}
+            volume={Math.min(1, Math.max(0, volume / 100))}
             width={1}
             height={1}
             onReady={() => {
+              if (isHost) return;
               const el = playerRef.current;
               if (!el) return;
+              const now = Date.now();
               const targetPos =
                 playbackState.status === 'PLAYING'
                   ? playbackState.position +
-                    Math.max(0, (Date.now() - playbackState.serverTimestamp) / 1000)
+                    Math.max(0, (now - playbackState.serverTimestamp) / 1000)
                   : playbackState.position;
-              if (targetPos > 0.5) {
+              const current = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+              if (Math.abs(current - targetPos) > SYNC_DRIFT_THRESHOLD_SEC) {
                 el.currentTime = targetPos;
+                lastAutoSeekAtRef.current = now;
+                lastHandledSyncTsRef.current = playbackState.serverTimestamp;
               }
             }}
             onTimeUpdate={(e) => {
@@ -277,7 +305,7 @@ export function PlayerBar({
         <div className="flex items-center gap-2 w-40">
           <button
             type="button"
-            onClick={() => setVolume((v) => (v > 0 ? 0 : 75))}
+            onClick={() => setVolume((v) => (v > 0 ? 0 : 70))}
             aria-label={volume === 0 ? 'Bật âm lượng' : 'Tắt âm lượng'}
             className="text-text-muted hover:text-text-primary cursor-pointer"
           >
