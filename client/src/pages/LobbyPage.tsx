@@ -19,8 +19,7 @@ import { cn } from '@/lib/utils';
 import { getApiErrorMessage } from '@/services/api';
 import { roomService } from '@/services/room.service';
 import { useAuthStore } from '@/stores/authStore';
-import { RoomGenre } from '@/types/ui';
-import { GENRE_FILTERS } from '@/utils/mockData';
+import { GENRE_FILTERS, RoomGenre } from '@/types/ui';
 
 export function LobbyPage() {
   const navigate = useNavigate();

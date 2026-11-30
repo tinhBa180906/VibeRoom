@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactPlayer from 'react-player';
 import {
   Bookmark,
   Headphones,
+  Loader2,
   Pause,
   Play,
   RefreshCw,
@@ -12,6 +14,8 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Slider, Tooltip } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { getApiErrorCode } from '@/services/api';
+import { savedTrackService } from '@/services/savedTrack.service';
 import { PlaybackState, RealtimeQueueItem } from '@/stores/roomStore';
 
 export interface PlayerBarProps {
@@ -48,14 +52,44 @@ export function PlayerBar({
   const lastHandledSyncTsRef = useRef<number>(0);
   const lastAutoSeekAtRef = useRef<number>(0);
 
+  const queryClient = useQueryClient();
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(currentTrack?.durationSec ?? 0);
   const [volume, setVolume] = useState(70);
-  const [saved, setSaved] = useState(false);
+  const [savedTrackIds, setSavedTrackIds] = useState<Set<string>>(() => new Set());
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(isHost);
 
   const currentTrackId = currentTrack?.id ?? null;
+  const isTrackSaved = Boolean(currentTrackId && savedTrackIds.has(currentTrackId));
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      if (!currentTrack) throw new Error('No active track');
+      const sourceType = currentTrack.sourceType === 'SOUNDCLOUD' ? 'SOUNDCLOUD' : 'YOUTUBE';
+      return savedTrackService.saveTrack({
+        sourceType,
+        trackUrl: currentTrack.trackUrl,
+        trackTitle: currentTrack.trackTitle,
+      });
+    },
+    onSuccess: () => {
+      if (currentTrackId) {
+        setSavedTrackIds((prev) => new Set(prev).add(currentTrackId));
+      }
+      setSaveNotice('Đã lưu vào thư viện');
+      void queryClient.invalidateQueries({ queryKey: ['saved-tracks'] });
+      setTimeout(() => setSaveNotice(null), 2000);
+    },
+    onError: (err) => {
+      if (getApiErrorCode(err) === 'ALREADY_SAVED' && currentTrackId) {
+        setSavedTrackIds((prev) => new Set(prev).add(currentTrackId));
+        setSaveNotice('Bài hát đã có trong thư viện');
+        setTimeout(() => setSaveNotice(null), 2000);
+      }
+    },
+  });
   const isPlaying = playbackState.status === 'PLAYING' && Boolean(currentTrackId);
   const effectivePlaying = isPlaying && (isHost || audioUnlocked);
 
@@ -238,16 +272,22 @@ export function PlayerBar({
               </Button>
             </Tooltip>
           )}
-          <Button
-            variant={saved ? 'secondary' : 'ghost'}
-            size="sm"
-            disabled={!currentTrack}
-            onClick={() => setSaved((v) => !v)}
-            className={cn('h-8 text-xs', saved && 'text-accent border-accent/40')}
-          >
-            <Bookmark className={cn('h-3.5 w-3.5', saved && 'fill-accent text-accent')} />
-            {saved ? 'Đã lưu' : 'Lưu bài'}
-          </Button>
+          <Tooltip content={saveNotice ?? (isTrackSaved ? 'Đã lưu trong thư viện' : 'Lưu bài hát này')}>
+            <Button
+              variant={isTrackSaved ? 'secondary' : 'ghost'}
+              size="sm"
+              disabled={!currentTrack || saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+              className={cn('h-8 text-xs', isTrackSaved && 'text-accent border-accent/40')}
+            >
+              {saveMutation.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Bookmark className={cn('h-3.5 w-3.5', isTrackSaved && 'fill-accent text-accent')} />
+              )}
+              {isTrackSaved ? 'Đã lưu' : 'Lưu bài'}
+            </Button>
+          </Tooltip>
         </div>
       </div>
 

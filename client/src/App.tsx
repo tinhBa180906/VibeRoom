@@ -4,6 +4,7 @@ import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import AuthPage from '@/pages/AuthPage';
 import LobbyPage from '@/pages/LobbyPage';
 import RoomPage from '@/pages/RoomPage';
+import SavedTracksPage from '@/pages/SavedTracksPage';
 import { useAuthStore } from '@/stores/authStore';
 
 export function App() {
@@ -22,6 +23,14 @@ export function App() {
           element={
             <ProtectedRoute>
               <RoomPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/saved"
+          element={
+            <ProtectedRoute>
+              <SavedTracksPage />
             </ProtectedRoute>
           }
         />
