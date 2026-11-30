@@ -1,10 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CloudRain, Coffee, Flame, Sliders, VolumeX, Waves, Wind } from 'lucide-react';
 import { Button, Slider } from '@/components/ui';
-import { AmbientChannel } from '@/types/ui';
-import { DEFAULT_AMBIENT_CHANNELS } from '@/utils/mockData';
+import { AmbientAudioEngine, AmbientChannelId } from '@/lib/ambientAudio';
 
-const CHANNEL_ICONS: Record<AmbientChannel['id'], typeof CloudRain> = {
+interface ChannelUiState {
+  id: AmbientChannelId;
+  label: string;
+  volume: number;
+}
+
+const INITIAL_CHANNELS: ChannelUiState[] = [
+  { id: 'rain', label: 'Mưa rơi', volume: 0 },
+  { id: 'fire', label: 'Lửa trại', volume: 0 },
+  { id: 'cafe', label: 'Quán cà phê', volume: 0 },
+  { id: 'waves', label: 'Sóng biển', volume: 0 },
+  { id: 'wind', label: 'Gió đêm', volume: 0 },
+];
+
+const CHANNEL_ICONS: Record<AmbientChannelId, typeof CloudRain> = {
   rain: CloudRain,
   fire: Flame,
   cafe: Coffee,
@@ -13,14 +26,26 @@ const CHANNEL_ICONS: Record<AmbientChannel['id'], typeof CloudRain> = {
 };
 
 export function AmbientMixer() {
-  const [channels, setChannels] = useState<AmbientChannel[]>(DEFAULT_AMBIENT_CHANNELS);
+  const [channels, setChannels] = useState<ChannelUiState[]>(INITIAL_CHANNELS);
+  const engineRef = useRef<AmbientAudioEngine | null>(null);
 
-  const updateVolume = (id: AmbientChannel['id'], volume: number) => {
+  useEffect(() => {
+    const engine = new AmbientAudioEngine();
+    engineRef.current = engine;
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const updateVolume = (id: AmbientChannelId, volume: number) => {
     setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, volume } : ch)));
+    engineRef.current?.setChannelVolume(id, volume);
   };
 
   const muteAll = () => {
     setChannels((prev) => prev.map((ch) => ({ ...ch, volume: 0 })));
+    engineRef.current?.muteAll();
   };
 
   const activeCount = channels.filter((c) => c.volume > 0).length;
@@ -31,7 +56,7 @@ export function AmbientMixer() {
         <div className="flex items-center gap-2">
           <Sliders className="h-4 w-4 text-accent" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-            Ambient Mixer
+            Ambient Mixer (Web Audio)
           </h3>
           {activeCount > 0 && (
             <span className="rounded-full bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-medium text-accent-hover">

@@ -1,15 +1,27 @@
 import { useState } from 'react';
-import { ArrowBigUp, Link2, Music, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowBigUp,
+  ArrowDown,
+  ArrowUp,
+  Link2,
+  Music,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { Badge, Button, Input, ScrollArea } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { MockQueueItem } from '@/types/ui';
+import { RealtimeQueueItem } from '@/stores/roomStore';
 
 export interface QueueListProps {
-  items: MockQueueItem[];
+  items: RealtimeQueueItem[];
+  currentUserId?: string;
   isHost: boolean;
-  onToggleUpvote: (id: string) => void;
+  errorMessage?: string | null;
+  onToggleUpvote: (queueItemId: string) => void;
   onAddTrack: (url: string) => void;
-  onRemoveTrack: (id: string) => void;
+  onRemoveTrack: (queueItemId: string) => void;
+  onReorderTracks: (orderedItemIds: string[]) => void;
 }
 
 function formatDuration(sec: number): string {
@@ -20,10 +32,13 @@ function formatDuration(sec: number): string {
 
 export function QueueList({
   items,
+  currentUserId,
   isHost,
+  errorMessage,
   onToggleUpvote,
   onAddTrack,
   onRemoveTrack,
+  onReorderTracks,
 }: QueueListProps) {
   const [trackUrl, setTrackUrl] = useState('');
 
@@ -33,6 +48,19 @@ export function QueueList({
     if (!trimmed) return;
     onAddTrack(trimmed);
     setTrackUrl('');
+  };
+
+  const waitingItems = items.filter((i) => i.status === 'WAITING');
+
+  const handleMove = (itemId: string, direction: -1 | 1) => {
+    const idx = waitingItems.findIndex((i) => i.id === itemId);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= waitingItems.length) return;
+
+    const reordered = [...waitingItems];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(targetIdx, 0, moved);
+    onReorderTracks(reordered.map((i) => i.id));
   };
 
   return (
@@ -55,80 +83,128 @@ export function QueueList({
             Thêm
           </Button>
         </div>
-        <p className="text-[11px] text-text-subtle">
-          Tối đa 3 bài đang chờ cho mỗi thành viên. Bài nhiều upvote sẽ được ưu tiên.
-        </p>
+
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="flex items-center gap-1.5 rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger"
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        ) : (
+          <p className="text-[11px] text-text-subtle">
+            Tối đa 3 bài đang chờ cho mỗi thành viên (BR-03).
+          </p>
+        )}
       </form>
 
       {/* Queue Items */}
       <ScrollArea className="flex-1 p-3 space-y-2">
-        {items.map((item) => {
-          const isPlaying = item.status === 'PLAYING';
-          return (
-            <div
-              key={item.id}
-              className={cn(
-                'group flex items-start gap-2.5 rounded-lg border p-2.5 transition-colors',
-                isPlaying
-                  ? 'border-primary/40 bg-primary/10'
-                  : 'border-border bg-background/45 hover:bg-glass',
-              )}
-            >
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-elevated border border-border">
-                <Music className={cn('h-4 w-4', isPlaying ? 'text-primary-hover' : 'text-text-muted')} />
-              </div>
+        {items.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-text-muted">
+            Hàng chờ đang trống. Hãy dán link YouTube hoặc SoundCloud để thêm bài hát!
+          </div>
+        ) : (
+          items.map((item) => {
+            const isPlaying = item.status === 'PLAYING';
+            const hasUpvoted = Boolean(
+              currentUserId && item.votes?.some((v) => v.userId === currentUserId),
+            );
+            const waitingIndex = waitingItems.findIndex((w) => w.id === item.id);
 
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  {isPlaying && (
-                    <Badge variant="primary" className="text-[10px] px-1.5 py-0">
-                      Đang phát
-                    </Badge>
-                  )}
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                    {item.sourceType}
-                  </Badge>
+            return (
+              <div
+                key={item.id}
+                className={cn(
+                  'group flex items-start gap-2.5 rounded-lg border p-2.5 transition-colors',
+                  isPlaying
+                    ? 'border-primary/40 bg-primary/10'
+                    : 'border-border bg-background/45 hover:bg-glass',
+                )}
+              >
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-elevated border border-border">
+                  <Music
+                    className={cn('h-4 w-4', isPlaying ? 'text-primary-hover' : 'text-text-muted')}
+                  />
                 </div>
-                <p className="truncate text-xs font-medium text-text-primary">{item.title}</p>
-                <div className="flex items-center gap-2 text-[11px] text-text-muted">
-                  <span className="truncate">Bởi {item.addedBy}</span>
-                  <span>•</span>
-                  <span className="font-mono">{formatDuration(item.durationSec)}</span>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                {!isPlaying && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleUpvote(item.id)}
-                    aria-label="Upvote bài hát"
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-mono transition-colors cursor-pointer',
-                      item.hasUpvoted
-                        ? 'border-accent/50 bg-accent/15 text-accent-hover'
-                        : 'border-border bg-surface-elevated text-text-muted hover:text-text-primary',
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    {isPlaying && (
+                      <Badge variant="primary" className="text-[10px] px-1.5 py-0">
+                        Đang phát
+                      </Badge>
                     )}
-                  >
-                    <ArrowBigUp className={cn('h-3.5 w-3.5', item.hasUpvoted && 'fill-accent')} />
-                    {item.upvotesCount}
-                  </button>
-                )}
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                      {item.sourceType}
+                    </Badge>
+                  </div>
+                  <p className="truncate text-xs font-medium text-text-primary">
+                    {item.trackTitle}
+                  </p>
+                  <div className="flex items-center gap-2 text-[11px] text-text-muted">
+                    <span className="truncate">
+                      Bởi @{item.user?.username ?? 'member'}
+                    </span>
+                    <span>•</span>
+                    <span className="font-mono">{formatDuration(item.durationSec)}</span>
+                  </div>
+                </div>
 
-                {isHost && !isPlaying && (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveTrack(item.id)}
-                    aria-label="Xóa khỏi hàng chờ"
-                    className="rounded-md p-1.5 text-text-subtle hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1 shrink-0">
+                  {!isPlaying && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleUpvote(item.id)}
+                      aria-label="Upvote bài hát"
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-mono transition-colors cursor-pointer',
+                        hasUpvoted
+                          ? 'border-accent/50 bg-accent/15 text-accent-hover'
+                          : 'border-border bg-surface-elevated text-text-muted hover:text-text-primary',
+                      )}
+                    >
+                      <ArrowBigUp className={cn('h-3.5 w-3.5', hasUpvoted && 'fill-accent')} />
+                      {item.upvotesCount}
+                    </button>
+                  )}
+
+                  {isHost && !isPlaying && (
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        disabled={waitingIndex <= 0}
+                        onClick={() => handleMove(item.id, -1)}
+                        aria-label="Đẩy bài lên"
+                        className="rounded p-1 text-text-subtle hover:text-text-primary disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={waitingIndex < 0 || waitingIndex >= waitingItems.length - 1}
+                        onClick={() => handleMove(item.id, 1)}
+                        aria-label="Đẩy bài xuống"
+                        className="rounded p-1 text-text-subtle hover:text-text-primary disabled:opacity-30 cursor-pointer"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveTrack(item.id)}
+                        aria-label="Xóa khỏi hàng chờ"
+                        className="rounded-md p-1 text-text-subtle hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </ScrollArea>
     </div>
   );

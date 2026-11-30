@@ -1,20 +1,27 @@
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { Socket } from 'socket.io-client';
 import {
   AlertCircle,
   ArrowLeft,
   Check,
   Copy,
+  Crown,
   EyeOff,
   Globe,
   KeyRound,
   ListMusic,
   Loader2,
   Lock,
+  LogOut,
   MessageSquare,
+  Mic,
+  MicOff,
   Radio,
   Share2,
+  UserX,
+  Users,
 } from 'lucide-react';
 import { RoomLayout } from '@/components/layout';
 import { AmbientMixer } from '@/components/features/ambient/AmbientMixer';
@@ -33,6 +40,11 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   Input,
   Tabs,
   TabsContent,
@@ -43,26 +55,69 @@ import {
 import { cn } from '@/lib/utils';
 import { getApiErrorCode, getApiErrorMessage } from '@/services/api';
 import { getRoomThemeGradient, roomService } from '@/services/room.service';
-import { FloatingReaction, MockChatMessage, MockQueueItem } from '@/types/ui';
-import { MOCK_MESSAGES, MOCK_QUEUE } from '@/utils/mockData';
+import { createRoomSocket, ReactionType, SocketAckResponse } from '@/services/socket';
+import { useAuthStore } from '@/stores/authStore';
+import {
+  PlaybackState,
+  PomodoroMode,
+  PomodoroState,
+  RealtimeMessage,
+  RealtimeQueueItem,
+  RoomParticipantState,
+  useRoomStore,
+} from '@/stores/roomStore';
 
 export function RoomPage() {
   const { roomCode = '' } = useParams<{ roomCode: string }>();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const inviteCodeParam = searchParams.get('inviteCode') ?? '';
 
-  const [inviteInput, setInviteInput] = useState(inviteCodeParam);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [zenMode, setZenMode] = useState(false);
-  const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
-  const [queue, setQueue] = useState<MockQueueItem[]>(MOCK_QUEUE);
-  const [messages, setMessages] = useState<MockChatMessage[]>(MOCK_MESSAGES);
-  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
-  const [copied, setCopied] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const currentUser = useAuthStore((s) => s.user);
+  const authToken = useAuthStore((s) => s.token);
 
   const {
-    data: room,
+    connectionStatus,
+    room: liveRoom,
+    participants,
+    isHost,
+    isMuted,
+    playbackState,
+    pomodoroState,
+    queueItems,
+    messages,
+    floatingReactions,
+    toastError,
+    setConnectionStatus,
+    applyRoomState,
+    setParticipants,
+    applyHostChanged,
+    setPlaybackState,
+    setPomodoroState,
+    setQueueItems,
+    appendMessage,
+    pushFloatingReaction,
+    removeFloatingReaction,
+    setToastError,
+    resetRoomState,
+  } = useRoomStore();
+
+  const socketRef = useRef<Socket | null>(null);
+  const reactionTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [inviteInput, setInviteInput] = useState(inviteCodeParam);
+  const [zenMode, setZenMode] = useState(false);
+  const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
+  const [copied, setCopied] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
+
+  // Step 1: Validate room access & fetch initial metadata via REST API
+  const {
+    data: initialRoom,
     isLoading,
     isError,
     error,
@@ -74,6 +129,156 @@ export function RoomPage() {
   });
 
   const errorCode = isError ? getApiErrorCode(error) : undefined;
+
+  const showTransientToast = (msg: string) => {
+    setToastError(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastError(null), 4000);
+  };
+
+  // Step 2: Connect Socket.IO & register real-time listeners once REST access succeeds
+  useEffect(() => {
+    if (!initialRoom) return;
+
+    setConnectionStatus('connecting');
+    const socket = createRoomSocket(authToken);
+    socketRef.current = socket;
+
+    const joinRoom = () => {
+      socket.emit(
+        'room:join',
+        {
+          roomCode: initialRoom.roomCode,
+          ...(inviteCodeParam ? { inviteCode: inviteCodeParam } : {}),
+        },
+        (ack: SocketAckResponse) => {
+          if (!ack?.ok && ack?.error) {
+            showTransientToast(ack.error.message);
+          }
+        },
+      );
+    };
+
+    socket.on('connect', () => {
+      setConnectionStatus('connected');
+      joinRoom();
+    });
+
+    socket.io.on('reconnect_attempt', () => {
+      setConnectionStatus('reconnecting');
+    });
+
+    socket.on('disconnect', () => {
+      setConnectionStatus('disconnected');
+    });
+
+    socket.on(
+      'room:state',
+      (payload: {
+        room: Parameters<typeof applyRoomState>[0]['room'];
+        playbackState: PlaybackState;
+        pomodoroState: PomodoroState;
+        participants: RoomParticipantState[];
+        queueItems: RealtimeQueueItem[];
+        messages: RealtimeMessage[];
+      }) => {
+        applyRoomState(payload, currentUser?.id);
+      },
+    );
+
+    socket.on('room:member_joined', (payload: { participants: RoomParticipantState[] }) => {
+      setParticipants(payload.participants, currentUser?.id);
+    });
+
+    socket.on('room:member_left', (payload: { participants: RoomParticipantState[] }) => {
+      setParticipants(payload.participants, currentUser?.id);
+    });
+
+    socket.on('room:member_muted', (payload: { participants: RoomParticipantState[] }) => {
+      setParticipants(payload.participants, currentUser?.id);
+    });
+
+    socket.on(
+      'room:host_changed',
+      (payload: {
+        newHostId: string;
+        newHostUsername: string;
+        participants: RoomParticipantState[];
+      }) => {
+        applyHostChanged(
+          payload.newHostId,
+          payload.newHostUsername,
+          payload.participants,
+          currentUser?.id,
+        );
+      },
+    );
+
+    socket.on('player:state_updated', (state: PlaybackState) => {
+      setPlaybackState(state);
+    });
+
+    socket.on('queue:updated', (payload: { items: RealtimeQueueItem[] }) => {
+      setQueueItems(payload.items);
+    });
+
+    socket.on('chat:message', (msg: RealtimeMessage) => {
+      appendMessage(msg);
+    });
+
+    socket.on(
+      'reaction:broadcast',
+      (payload: { reactionType: ReactionType; username: string }) => {
+        pushFloatingReaction(payload.reactionType, payload.username);
+        const currentList = useRoomStore.getState().floatingReactions;
+        const latest = currentList[currentList.length - 1];
+        if (latest) {
+          const timer = setTimeout(() => {
+            removeFloatingReaction(latest.id);
+            reactionTimersRef.current.delete(timer);
+          }, 1800);
+          reactionTimersRef.current.add(timer);
+        }
+      },
+    );
+
+    socket.on('pomodoro:state_updated', (state: PomodoroState) => {
+      setPomodoroState(state);
+    });
+
+    socket.on('room:kicked', () => {
+      socket.disconnect();
+      resetRoomState();
+      navigate('/', { replace: true });
+    });
+
+    socket.on('room:closed', () => {
+      socket.disconnect();
+      resetRoomState();
+      navigate('/', { replace: true });
+    });
+
+    socket.on('socket:error', (payload: { code: string; message: string }) => {
+      showTransientToast(payload.message);
+    });
+
+    const reactionTimers = reactionTimersRef.current;
+
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      for (const t of reactionTimers) clearTimeout(t);
+      reactionTimers.clear();
+
+      if (socket.connected) {
+        socket.emit('room:leave', { roomId: initialRoom.id });
+      }
+      socket.removeAllListeners();
+      socket.disconnect();
+      socketRef.current = null;
+      resetRoomState();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRoom?.id, inviteCodeParam, authToken, currentUser?.id]);
 
   const handleSubmitInvite = (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +349,7 @@ export function RoomPage() {
     );
   }
 
-  if (isError || !room) {
+  if (isError || !initialRoom) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md border-danger/40 text-center p-6 space-y-4">
@@ -166,95 +371,184 @@ export function RoomPage() {
     );
   }
 
-  const isHost = room.isHost;
-  const currentTrack = queue.find((q) => q.status === 'PLAYING') ?? queue[0];
-
-  const handleToggleUpvote = (id: string) => {
-    setQueue((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const nextUpvoted = !item.hasUpvoted;
-        return {
-          ...item,
-          hasUpvoted: nextUpvoted,
-          upvotesCount: item.upvotesCount + (nextUpvoted ? 1 : -1),
-        };
-      }),
-    );
+  const activeRoom = liveRoom ?? {
+    id: initialRoom.id,
+    roomCode: initialRoom.roomCode,
+    title: initialRoom.title,
+    genreTag: initialRoom.genreTag,
+    themeId: initialRoom.themeId,
+    isPrivate: initialRoom.isPrivate,
+    status: initialRoom.status,
+    hostId: initialRoom.host.id,
+    host: initialRoom.host,
+    isHost: initialRoom.isHost,
+    inviteCode: initialRoom.inviteCode,
   };
 
-  const handleAddTrack = (url: string) => {
-    const isSoundCloud = url.toLowerCase().includes('soundcloud');
-    const newItem: MockQueueItem = {
-      id: `q-${Date.now()}`,
-      title: `Bài hát đề xuất (${isSoundCloud ? 'SoundCloud' : 'YouTube'})`,
-      sourceType: isSoundCloud ? 'SOUNDCLOUD' : 'YOUTUBE',
-      durationSec: 210,
-      addedBy: room.host.username,
-      upvotesCount: 1,
-      hasUpvoted: true,
-      status: 'WAITING',
+  const activeParticipants = participants.length > 0 ? participants : initialRoom.participants;
+  const activeIsHost = liveRoom ? isHost : initialRoom.isHost;
+
+  const currentTrack =
+    queueItems.find((q) => q.id === playbackState.trackId) ??
+    queueItems.find((q) => q.status === 'PLAYING') ??
+    queueItems.find((q) => q.status === 'WAITING') ??
+    null;
+
+  // --- Socket Emitters ---
+
+  const handleHostSync = (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => {
+    const nextState: PlaybackState = {
+      trackId,
+      status,
+      position,
+      serverTimestamp: Date.now(),
     };
-    setQueue((prev) => [...prev, newItem]);
-  };
-
-  const handleRemoveTrack = (id: string) => {
-    setQueue((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const handleSkipTrack = () => {
-    setQueue((prev) => {
-      const waiting = prev.filter((item) => item.status === 'WAITING');
-      if (waiting.length === 0) return prev;
-      const nextTrack = waiting[0];
-      return prev
-        .filter((item) => item.status !== 'PLAYING')
-        .map((item) => (item.id === nextTrack.id ? { ...item, status: 'PLAYING' } : item));
+    setPlaybackState(nextState);
+    socketRef.current?.emit('player:sync', {
+      roomId: activeRoom.id,
+      trackId,
+      status,
+      position,
+      clientTimestamp: Date.now(),
     });
   };
 
-  const handleSendMessage = (content: string) => {
-    const now = new Date();
-    const timestamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `m-${Date.now()}`,
-        type: 'TEXT',
-        username: 'you',
-        content,
-        timestamp,
-      },
-    ]);
+  const handleSkipTrack = () => {
+    if (!activeIsHost) return;
+    const waiting = queueItems.filter(
+      (q) => q.status === 'WAITING' && q.id !== currentTrack?.id,
+    );
+    const nextTrack = waiting[0];
+    if (!nextTrack) {
+      if (currentTrack) {
+        handleHostSync(currentTrack.id, 'PAUSED', 0);
+      }
+      return;
+    }
+    handleHostSync(nextTrack.id, 'PLAYING', 0);
   };
 
-  const handleReact = (emoji: string) => {
-    const id = `react-${Date.now()}-${Math.random()}`;
-    const leftPct = 15 + Math.floor(Math.random() * 70);
-    setReactions((prev) => [...prev, { id, emoji, leftPct }]);
-    setTimeout(() => {
-      setReactions((prev) => prev.filter((r) => r.id !== id));
-    }, 1800);
+  const handleResync = () => {
+    socketRef.current?.emit('player:resync', { roomId: activeRoom.id });
+  };
+
+  const handleTrackError = (queueItemId: string, errorCodeVal: string | number) => {
+    socketRef.current?.emit('player:error', {
+      roomId: activeRoom.id,
+      queueItemId,
+      errorCode: errorCodeVal,
+    });
+  };
+
+  const handleAddTrack = (trackUrl: string) => {
+    setQueueError(null);
+    socketRef.current?.emit(
+      'queue:add',
+      { roomId: activeRoom.id, trackUrl },
+      (ack: SocketAckResponse) => {
+        if (!ack?.ok && ack?.error) {
+          setQueueError(ack.error.message);
+        }
+      },
+    );
+  };
+
+  const handleToggleUpvote = (queueItemId: string) => {
+    socketRef.current?.emit('queue:upvote', { roomId: activeRoom.id, queueItemId });
+  };
+
+  const handleRemoveTrack = (queueItemId: string) => {
+    socketRef.current?.emit('queue:remove', { roomId: activeRoom.id, queueItemId });
+  };
+
+  const handleReorderTracks = (orderedItemIds: string[]) => {
+    socketRef.current?.emit('queue:reorder', { roomId: activeRoom.id, orderedItemIds });
+  };
+
+  const handleSendMessage = (content: string) => {
+    setChatError(null);
+    socketRef.current?.emit(
+      'chat:send',
+      { roomId: activeRoom.id, content },
+      (ack: SocketAckResponse) => {
+        if (!ack?.ok && ack?.error) {
+          setChatError(ack.error.message);
+        }
+      },
+    );
+  };
+
+  const handleReact = (reactionType: ReactionType) => {
+    socketRef.current?.emit('reaction:send', { roomId: activeRoom.id, reactionType });
+  };
+
+  const handlePomodoroControl = (action: 'START' | 'PAUSE' | 'RESET', mode: PomodoroMode) => {
+    socketRef.current?.emit('pomodoro:control', { roomId: activeRoom.id, action, mode });
+  };
+
+  const handleTransferHost = (targetUserId: string) => {
+    socketRef.current?.emit('room:transfer_host', { roomId: activeRoom.id, targetUserId });
+  };
+
+  const handleMuteMember = (targetUserId: string, nextMuted: boolean) => {
+    socketRef.current?.emit('room:mute_member', {
+      roomId: activeRoom.id,
+      targetUserId,
+      isMuted: nextMuted,
+    });
+  };
+
+  const handleKickMember = (targetUserId: string) => {
+    socketRef.current?.emit('room:kick_member', { roomId: activeRoom.id, targetUserId });
+  };
+
+  const handleLeaveRoom = () => {
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('room:leave', { roomId: activeRoom.id });
+    }
+    navigate('/');
   };
 
   const handleCopyInvite = () => {
     const shareUrl =
-      room.isPrivate && room.inviteCode
-        ? `${window.location.origin}/room/${room.roomCode}?inviteCode=${room.inviteCode}`
-        : `${window.location.origin}/room/${room.roomCode}`;
+      activeRoom.isPrivate && activeRoom.inviteCode
+        ? `${window.location.origin}/room/${activeRoom.roomCode}?inviteCode=${activeRoom.inviteCode}`
+        : `${window.location.origin}/room/${activeRoom.roomCode}`;
     void navigator.clipboard?.writeText(shareUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const isPlayingVisual = playbackState.status === 'PLAYING' && Boolean(currentTrack);
+
   const mainStage = (
     <div className="flex flex-1 flex-col min-h-0 p-4 gap-4">
+      {/* Transient Socket Error Banner */}
+      {toastError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/15 px-3 py-2 text-xs text-danger"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{toastError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastError(null)}
+            className="text-[11px] underline cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
       {/* Room Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface/85 backdrop-blur-md px-4 py-3">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-base font-bold text-text-primary">{room.title}</h1>
-            {room.isPrivate ? (
+            <h1 className="truncate text-base font-bold text-text-primary">{activeRoom.title}</h1>
+            {activeRoom.isPrivate ? (
               <Badge variant="accent">
                 <Lock className="h-3 w-3" />
                 Private
@@ -265,39 +559,57 @@ export function RoomPage() {
                 Public
               </Badge>
             )}
-            <Badge variant="primary">{room.genreTag}</Badge>
-            {isHost && <Badge variant="accent">Host</Badge>}
+            <Badge variant="primary">{activeRoom.genreTag}</Badge>
+            {activeIsHost && <Badge variant="accent">Host</Badge>}
+            <Badge
+              variant={connectionStatus === 'connected' ? 'success' : 'outline'}
+              className="text-[10px]"
+            >
+              {connectionStatus === 'connected'
+                ? 'Live'
+                : connectionStatus === 'reconnecting'
+                  ? 'Đang kết nối lại...'
+                  : 'Đang kết nối...'}
+            </Badge>
           </div>
           <div className="flex items-center gap-2 text-xs text-text-muted">
-            <span className="font-mono">#{room.roomCode}</span>
+            <span className="font-mono">#{activeRoom.roomCode}</span>
             <span>•</span>
-            <span>
-              {room.participantCount}/{room.maxParticipants} thành viên
-            </span>
+            <span>{activeParticipants.length}/50 thành viên</span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Real Participants Avatars */}
-          <div className="hidden sm:flex items-center -space-x-2 mr-1">
-            {room.participants.slice(0, 4).map((p) => (
-              <Avatar
-                key={p.id}
-                src={p.avatarUrl ?? undefined}
-                name={p.username}
-                size="sm"
-                isHost={p.isHost}
-                status="listening"
-              />
-            ))}
-            {room.participants.length > 4 && (
-              <span className="ml-3 font-mono text-[11px] text-text-muted">
-                +{room.participants.length - 4}
-              </span>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Participants Button (opens Moderation & Member Dialog) */}
+          <button
+            type="button"
+            onClick={() => setMembersOpen(true)}
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-elevated/80 px-2.5 py-1 hover:border-border-accent transition-colors cursor-pointer"
+            title="Xem danh sách thành viên & kiểm duyệt"
+          >
+            <div className="hidden sm:flex items-center -space-x-2">
+              {activeParticipants.slice(0, 3).map((p) => (
+                <Avatar
+                  key={p.id}
+                  src={p.avatarUrl ?? undefined}
+                  name={p.username}
+                  size="sm"
+                  isHost={p.isHost}
+                  status="listening"
+                />
+              ))}
+            </div>
+            <span className="inline-flex items-center gap-1 font-mono text-xs text-text-secondary">
+              <Users className="h-3.5 w-3.5 text-primary-hover" />
+              {activeParticipants.length}
+            </span>
+          </button>
 
-          <PomodoroWidget isHost={isHost} />
+          <PomodoroWidget
+            isHost={activeIsHost}
+            state={pomodoroState}
+            onControl={handlePomodoroControl}
+          />
 
           <Tooltip content={zenMode ? 'Hiện khung Chat & Hàng chờ' : 'Bật Zen Mode (ẩn khung phải)'}>
             <Button
@@ -315,7 +627,7 @@ export function RoomPage() {
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-success" />
-                Đã sao chép
+                Đã chép
               </>
             ) : (
               <>
@@ -324,6 +636,18 @@ export function RoomPage() {
               </>
             )}
           </Button>
+
+          <Tooltip content="Rời khỏi phòng">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleLeaveRoom}
+              aria-label="Rời phòng"
+              className="h-8 w-8 text-text-muted hover:text-danger"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </Tooltip>
         </div>
       </header>
 
@@ -331,7 +655,7 @@ export function RoomPage() {
       <section
         className={cn(
           'relative flex-1 min-h-[220px] overflow-hidden rounded-2xl border border-border-strong bg-gradient-to-br p-6 flex flex-col items-center justify-center text-center shadow-glass',
-          getRoomThemeGradient(room.themeId),
+          getRoomThemeGradient(activeRoom.themeId),
         )}
       >
         <div className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full bg-primary/20 blur-3xl" />
@@ -346,7 +670,7 @@ export function RoomPage() {
               }}
               className={cn(
                 'w-1.5 rounded-full bg-gradient-to-t from-primary to-accent transition-opacity',
-                isPlaying ? 'animate-eq-bar opacity-90' : 'opacity-30',
+                isPlayingVisual ? 'animate-eq-bar opacity-90' : 'opacity-30',
               )}
             />
           ))}
@@ -355,19 +679,20 @@ export function RoomPage() {
         <div className="relative z-10 max-w-lg space-y-2">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-black/35 border border-border px-3 py-1 text-[11px] text-text-secondary">
             <Radio className="h-3.5 w-3.5 text-primary-hover" />
-            <span>{isPlaying ? 'Đang phát đồng bộ trực tiếp' : 'Đang tạm dừng'}</span>
+            <span>{isPlayingVisual ? 'Đang phát đồng bộ trực tiếp' : 'Đang tạm dừng'}</span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold text-text-primary">
-            {currentTrack?.title ?? 'Chưa có bài hát nào trong hàng chờ'}
+            {currentTrack?.trackTitle ?? 'Thêm link YouTube / SoundCloud vào Hàng chờ để bắt đầu'}
           </h2>
           <p className="text-xs text-text-muted">
-            Chủ phòng: <span className="text-text-secondary font-medium">@{room.host.username}</span>{' '}
-            • Đồng bộ phát nhạc Socket.IO sẽ kết nối ở Chặng 5.2
+            Chủ phòng:{' '}
+            <span className="text-text-secondary font-medium">@{activeRoom.host.username}</span>
           </p>
         </div>
 
+        {/* Floating Reactions Overlay */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {reactions.map((r) => (
+          {floatingReactions.map((r) => (
             <span
               key={r.id}
               style={{ left: `${r.leftPct}%` }}
@@ -382,25 +707,26 @@ export function RoomPage() {
           <ReactionBar onReact={handleReact} />
         </div>
 
-        {room.isPrivate && room.inviteCode && (
+        {activeRoom.isPrivate && activeRoom.inviteCode && (
           <button
             type="button"
             onClick={handleCopyInvite}
             className="relative z-10 mt-3 inline-flex items-center gap-1.5 rounded-full bg-black/40 border border-border px-3 py-1 font-mono text-[11px] text-accent-hover hover:bg-black/60 cursor-pointer"
           >
             <Copy className="h-3 w-3" />
-            Mã mời (Host): {room.inviteCode}
+            Mã mời (Host): {activeRoom.inviteCode}
           </button>
         )}
       </section>
 
       <PlayerBar
-        trackTitle={currentTrack?.title ?? 'Chưa có bài hát'}
-        sourceType={currentTrack?.sourceType ?? 'YOUTUBE'}
-        isHost={isHost}
-        isPlaying={isPlaying}
-        onTogglePlay={() => setIsPlaying((v) => !v)}
+        currentTrack={currentTrack}
+        playbackState={playbackState}
+        isHost={activeIsHost}
+        onHostSync={handleHostSync}
         onSkip={handleSkipTrack}
+        onResync={handleResync}
+        onTrackError={handleTrackError}
       />
 
       <AmbientMixer />
@@ -417,7 +743,7 @@ export function RoomPage() {
         <TabsList className="w-full">
           <TabsTrigger value="queue">
             <ListMusic className="h-3.5 w-3.5" />
-            Hàng chờ ({queue.length})
+            Hàng chờ ({queueItems.length})
           </TabsTrigger>
           <TabsTrigger value="chat">
             <MessageSquare className="h-3.5 w-3.5" />
@@ -428,16 +754,24 @@ export function RoomPage() {
 
       <TabsContent value="queue" className="min-h-0">
         <QueueList
-          items={queue}
-          isHost={isHost}
+          items={queueItems}
+          currentUserId={currentUser?.id}
+          isHost={activeIsHost}
+          errorMessage={queueError}
           onToggleUpvote={handleToggleUpvote}
           onAddTrack={handleAddTrack}
           onRemoveTrack={handleRemoveTrack}
+          onReorderTracks={handleReorderTracks}
         />
       </TabsContent>
 
       <TabsContent value="chat" className="min-h-0">
-        <LiveChatBox messages={messages} onSendMessage={handleSendMessage} />
+        <LiveChatBox
+          messages={messages}
+          isMuted={isMuted}
+          errorMessage={chatError}
+          onSendMessage={handleSendMessage}
+        />
       </TabsContent>
     </Tabs>
   );
@@ -450,7 +784,99 @@ export function RoomPage() {
         zenMode={zenMode}
         onOpenCreateRoom={() => setCreateOpen(true)}
       />
+
       <CreateRoomModal open={createOpen} onOpenChange={setCreateOpen} />
+
+      {/* Participants & Host Moderation Dialog */}
+      <Dialog open={membersOpen} onOpenChange={setMembersOpen}>
+        <DialogContent onClose={() => setMembersOpen(false)}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Users className="h-5 w-5 text-primary-hover" />
+              Thành viên trong phòng ({activeParticipants.length})
+            </DialogTitle>
+            <DialogDescription>
+              {activeIsHost
+                ? 'Bạn là Chủ phòng: có thể chuyển quyền Host, tắt chat hoặc mời thành viên ra khỏi phòng.'
+                : 'Danh sách thành viên đang nghe nhạc đồng bộ cùng bạn.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+            {activeParticipants.map((p) => {
+              const isSelf = p.userId === currentUser?.id;
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/50 p-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar
+                      src={p.avatarUrl ?? undefined}
+                      name={p.username}
+                      size="sm"
+                      isHost={p.isHost}
+                      status="listening"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-text-primary flex items-center gap-1.5">
+                        @{p.username}
+                        {p.isHost && <Badge variant="accent">Host</Badge>}
+                        {isSelf && <Badge variant="outline">Bạn</Badge>}
+                        {p.isMuted && <Badge variant="danger">Muted</Badge>}
+                      </p>
+                    </div>
+                  </div>
+
+                  {activeIsHost && !isSelf && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Tooltip content="Chuyển quyền Host">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleTransferHost(p.userId)}
+                          aria-label={`Chuyển quyền Host cho ${p.username}`}
+                          className="h-7 w-7 text-accent hover:bg-accent/15"
+                        >
+                          <Crown className="h-3.5 w-3.5" />
+                        </Button>
+                      </Tooltip>
+
+                      <Tooltip content={p.isMuted ? 'Mở lại chat' : 'Tắt chat'}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleMuteMember(p.userId, !p.isMuted)}
+                          aria-label={p.isMuted ? `Mở chat cho ${p.username}` : `Tắt chat ${p.username}`}
+                          className="h-7 w-7 text-text-muted hover:text-text-primary"
+                        >
+                          {p.isMuted ? (
+                            <Mic className="h-3.5 w-3.5 text-success" />
+                          ) : (
+                            <MicOff className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
+                      </Tooltip>
+
+                      <Tooltip content="Mời ra khỏi phòng">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleKickMember(p.userId)}
+                          aria-label={`Mời ${p.username} ra khỏi phòng`}
+                          className="h-7 w-7 text-danger hover:bg-danger/15"
+                        >
+                          <UserX className="h-3.5 w-3.5" />
+                        </Button>
+                      </Tooltip>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
