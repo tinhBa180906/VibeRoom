@@ -126,7 +126,7 @@ export const queueUpvoteSchema = z.object({
 
 export const queueReorderSchema = z.object({
   roomId: z.string().uuid(),
-  orderedItemIds: z.array(z.string().uuid()).min(1).max(100),
+  orderedItemIds: z.array(z.string().uuid()).min(1).max(1000),
 });
 
 export const queueRemoveSchema = z.object({

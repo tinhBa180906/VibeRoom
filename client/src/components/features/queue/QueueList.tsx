@@ -343,7 +343,15 @@ export function QueueList({
               </button>
             </div>
 
-            <Tooltip side="bottom" align="end" content="Tối đa 3 bài đang chờ mỗi thành viên">
+            <Tooltip
+              side="bottom"
+              align="end"
+              content={
+                isHost
+                  ? 'Chủ phòng thêm nhạc không giới hạn · Tự xoay vòng FIFO'
+                  : 'Tối đa 3 bài đang chờ mỗi thành viên'
+              }
+            >
               <span className="inline-flex items-center gap-1 text-[10px] text-white/45">
                 <Repeat className="h-3 w-3 text-white/55" />
                 <span>Xoay vòng</span>

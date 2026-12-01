@@ -257,6 +257,9 @@ export function RoomPage() {
         newHostUsername: string;
         participants: RoomParticipantState[];
       }) => {
+        if (payload.newHostId === currentUser?.id) {
+          setQueueError(null);
+        }
         applyHostChanged(
           payload.newHostId,
           payload.newHostUsername,

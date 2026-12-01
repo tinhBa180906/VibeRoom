@@ -329,4 +329,40 @@ describe('CircularQueueService — Strict FIFO Rotating Queue', () => {
     const currentPlayback = await store.getPlaybackState(ROOM_ID);
     expect(currentPlayback.trackId).toBe(trackB.id);
   });
+
+  it('supports unlimited bulk track additions (10+ tracks) by Host while preserving strict FIFO rotation', async () => {
+    for (let i = 1; i <= 10; i++) {
+      await service.addTrack({
+        roomId: ROOM_ID,
+        addedBy: HOST_ID,
+        sourceType: 'YOUTUBE',
+        trackUrl: `https://www.youtube.com/watch?v=bulkHost${String(i).padStart(3, '0')}`,
+        trackTitle: `Playlist #${i}`,
+        durationSec: 200,
+      });
+    }
+
+    const initialList = await repo.listByRoom(ROOM_ID);
+    expect(initialList).toHaveLength(10);
+    expect(initialList[0].trackTitle).toBe('Playlist #1');
+    expect(initialList[0].status).toBe('PLAYING');
+    expect(initialList.slice(1).map((t) => t.trackTitle)).toEqual([
+      'Playlist #2',
+      'Playlist #3',
+      'Playlist #4',
+      'Playlist #5',
+      'Playlist #6',
+      'Playlist #7',
+      'Playlist #8',
+      'Playlist #9',
+      'Playlist #10',
+    ]);
+
+    const afterSkip = await service.advanceCircularQueue(ROOM_ID, {
+      reason: 'SKIP',
+      expectedTrackId: initialList[0].id,
+    });
+    expect(afterSkip.items[0].trackTitle).toBe('Playlist #2');
+    expect(afterSkip.items[afterSkip.items.length - 1].trackTitle).toBe('Playlist #1');
+  });
 });

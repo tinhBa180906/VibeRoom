@@ -22,7 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AmbientMixer } from '@/components/features/ambient/AmbientMixer';
-import { Badge, Tooltip } from '@/components/ui';
+import { Tooltip } from '@/components/ui';
 import { usePlayerClockStore } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
 import { getApiErrorCode } from '@/services/api';
@@ -594,9 +594,9 @@ export function MediaStage({
               </div>
             )}
 
-            {/* Clean Artwork Showcase Foreground (shown for SoundCloud, Idle, or YouTube Artwork mode) */}
+            {/* Pure Artwork Showcase Foreground (shown for SoundCloud, Idle, or YouTube Artwork mode) */}
             {!showVideoSurface && (
-              <div className="relative z-10 flex h-full w-full flex-col items-center justify-center p-6 text-center">
+              <div className="relative z-10 flex h-full w-full items-center justify-center p-4 sm:p-6 text-center">
                 {safeArtworkUrl && (
                   <img
                     src={safeArtworkUrl}
@@ -617,69 +617,46 @@ export function MediaStage({
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/30" />
 
                 {currentTrack ? (
-                  <div className="relative z-10 flex flex-col items-center gap-4 max-w-lg">
-                    {/* Centered Crisp Square Artwork */}
-                    <div
-                      className={cn(
-                        'relative h-32 w-32 sm:h-44 sm:w-44 md:h-52 md:w-52 overflow-hidden rounded-2xl ring-1 ring-white/20 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-transform duration-700',
-                        isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90',
-                      )}
-                    >
-                      {safeArtworkUrl ? (
-                        <img
-                          src={safeArtworkUrl}
-                          alt={currentTrack.trackTitle}
-                          onLoad={(e) => {
-                            if (
-                              e.currentTarget.naturalWidth <= 120 &&
-                              resolvedArtworkUrl?.includes('/maxresdefault.jpg')
-                            ) {
-                              markArtworkFallback();
-                            }
-                          }}
-                          onError={markArtworkFallback}
-                          className="h-full w-full object-cover"
+                  <div
+                    className={cn(
+                      'relative z-10 overflow-hidden rounded-2xl ring-1 ring-white/[0.14] shadow-[0_24px_64px_rgba(0,0,0,0.65)] transition-all duration-700',
+                      zenMode
+                        ? showTwoColumnFocusLyrics
+                          ? 'h-48 w-48 sm:h-64 sm:w-64 xl:h-72 xl:w-72'
+                          : 'h-48 w-48 sm:h-72 sm:w-72'
+                        : 'h-44 w-44 sm:h-60 sm:w-60 md:h-64 md:w-64',
+                      isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90',
+                    )}
+                  >
+                    {safeArtworkUrl ? (
+                      <img
+                        src={safeArtworkUrl}
+                        alt={currentTrack.trackTitle}
+                        onLoad={(e) => {
+                          if (
+                            e.currentTarget.naturalWidth <= 120 &&
+                            resolvedArtworkUrl?.includes('/maxresdefault.jpg')
+                          ) {
+                            markArtworkFallback();
+                          }
+                        }}
+                        onError={markArtworkFallback}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
+                        <Disc3
+                          className={cn(
+                            'h-16 w-16 text-white/70',
+                            isPlaying && 'animate-spin',
+                          )}
                         />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
-                          <Disc3
-                            className={cn(
-                              'h-14 w-14 text-white/70',
-                              isPlaying && 'animate-spin',
-                            )}
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Minimalist Track Metadata & Pulse */}
-                    <div className="space-y-1.5 px-4">
-                      <div className="inline-flex items-center gap-2">
-                        <Badge
-                          variant="outline"
-                          className="border-white/15 bg-white/[0.06] text-[10px] text-white/80"
-                        >
-                          {currentTrack.sourceType}
-                        </Badge>
-                        {isPlaying && (
-                          <span className="inline-flex h-3 items-end gap-0.5" aria-hidden="true">
-                            {[0.5, 1, 0.65, 0.85].map((h, i) => (
-                              <span
-                                key={i}
-                                style={{
-                                  height: `${Math.round(h * 100)}%`,
-                                  animationDelay: `${i * 140}ms`,
-                                }}
-                                className="w-0.5 rounded-full bg-white/80 animate-eq-bar"
-                              />
-                            ))}
-                          </span>
-                        )}
                       </div>
-                      <h2 className="line-clamp-1 text-base sm:text-lg font-semibold tracking-tight text-white">
-                        {currentTrack.trackTitle}
-                      </h2>
-                    </div>
+                    )}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                    />
                   </div>
                 ) : (
                   <div className="relative z-10 flex flex-col items-center gap-2.5 text-white/60">

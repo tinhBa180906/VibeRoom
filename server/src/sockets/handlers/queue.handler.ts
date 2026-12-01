@@ -21,7 +21,7 @@ import {
   SocketAck,
 } from '../types';
 
-const MAX_WAITING_TRACKS_PER_USER = 3;
+export const MAX_WAITING_TRACKS_PER_MEMBER = 3;
 
 export function registerQueueHandlers(
   io: AppServer,
@@ -29,7 +29,7 @@ export function registerQueueHandlers(
   store: RoomStateStore = stateStore,
   circularService = new CircularQueueService(queueRepository, store),
 ): void {
-  // Add track to circular FIFO queue (BR-03: max 3 WAITING per user)
+  // Add track to circular FIFO queue (BR-03: Host is unlimited; regular members max 3 WAITING)
   socket.on('queue:add', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = queueAddSchema.safeParse(rawPayload);
@@ -63,15 +63,18 @@ export function registerQueueHandlers(
       }
 
       const userId = socket.data.user.id;
-      const waitingCount = await queueRepository.countWaitingByUser(roomId, userId);
-      if (waitingCount >= MAX_WAITING_TRACKS_PER_USER) {
-        emitSocketError(
-          socket,
-          'QUEUE_LIMIT_REACHED',
-          'Mỗi thành viên chỉ được có tối đa 3 bài đang chờ trong hàng đợi',
-          ack,
-        );
-        return;
+      const isHost = room.hostId === userId;
+      if (!isHost) {
+        const waitingCount = await queueRepository.countWaitingByUser(roomId, userId);
+        if (waitingCount >= MAX_WAITING_TRACKS_PER_MEMBER) {
+          emitSocketError(
+            socket,
+            'QUEUE_LIMIT_REACHED',
+            'Mỗi thành viên chỉ được có tối đa 3 bài đang chờ trong hàng đợi',
+            ack,
+          );
+          return;
+        }
       }
 
       const sanitizedProvidedTitle = providedTitle

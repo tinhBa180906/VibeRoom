@@ -39,6 +39,9 @@ const mockQueueRepo = {
   countWaitingByUser: vi.fn(),
   getNextOrderIndex: vi.fn(),
   addItem: vi.fn(),
+  addItemCircularFifo: vi.fn(),
+  rotateCircularQueue: vi.fn(),
+  removeItemCircularFifo: vi.fn(),
   findById: vi.fn(),
   toggleVote: vi.fn(),
   updateStatus: vi.fn(),
@@ -279,8 +282,8 @@ describe('BR-01: Host Authority on player:sync & pomodoro:control', () => {
   });
 });
 
-describe('BR-03: Collaborative Queue Limit (max 3 WAITING per user)', () => {
-  it('blocks adding a 4th WAITING track with QUEUE_LIMIT_REACHED', async () => {
+describe('BR-03: Collaborative Queue Limit (Host unlimited vs Member max 3 WAITING)', () => {
+  it('blocks regular member from adding a 4th WAITING track with QUEUE_LIMIT_REACHED', async () => {
     const room = buildRoom();
     mockRoomRepo.findById.mockResolvedValue(room);
     mockQueueRepo.countWaitingByUser.mockResolvedValue(3);
@@ -296,6 +299,93 @@ describe('BR-03: Collaborative Queue Limit (max 3 WAITING per user)', () => {
 
     expect(ack.ok).toBe(false);
     expect(ack.error?.code).toBe('QUEUE_LIMIT_REACHED');
+    expect(mockQueueRepo.countWaitingByUser).toHaveBeenCalledWith(ROOM_ID, LISTENER_ID);
+  });
+
+  it('exempts Host from queue limits, allowing 8+ consecutive tracks into the circular FIFO queue', async () => {
+    const room = buildRoom();
+    mockRoomRepo.findById.mockResolvedValue(room);
+    // Even if countWaitingByUser were >= 3, Host must never be blocked
+    mockQueueRepo.countWaitingByUser.mockResolvedValue(99);
+
+    const storedItems: Array<{
+      id: string;
+      roomId: string;
+      addedBy: string;
+      sourceType: string;
+      trackUrl: string;
+      trackTitle: string;
+      thumbnailUrl: string | null;
+      durationSec: number;
+      upvotesCount: number;
+      status: 'PLAYING' | 'WAITING';
+      orderIndex: number;
+      user: { id: string; username: string; avatarUrl: null };
+      votes: never[];
+    }> = [];
+
+    mockQueueRepo.addItemCircularFifo.mockImplementation(async (data) => {
+      const isFirst = storedItems.length === 0;
+      const created = {
+        id: `00000000-0000-4000-8000-${String(storedItems.length + 1).padStart(12, '0')}`,
+        roomId: data.roomId,
+        addedBy: data.addedBy,
+        sourceType: data.sourceType,
+        trackUrl: data.trackUrl,
+        trackTitle: data.trackTitle,
+        thumbnailUrl: data.thumbnailUrl ?? null,
+        durationSec: data.durationSec,
+        upvotesCount: 0,
+        status: (isFirst ? 'PLAYING' : 'WAITING') as 'PLAYING' | 'WAITING',
+        orderIndex: storedItems.length,
+        user: { id: HOST_ID, username: 'host_user', avatarUrl: null },
+        votes: [],
+      };
+      storedItems.push(created);
+      return {
+        added: created,
+        autoStarted: isFirst ? created : null,
+        items: [...storedItems],
+      };
+    });
+
+    const host = await connectClient(hostToken);
+
+    for (let i = 1; i <= 8; i++) {
+      const vid = `hostTrack${String(i).padStart(2, '0')}`;
+      const ack = await new Promise<{
+        ok: boolean;
+        data?: { items: Array<{ trackTitle: string; status: string }> };
+        error?: { code: string };
+      }>((resolve) => {
+        host.emit(
+          'queue:add',
+          {
+            roomId: ROOM_ID,
+            trackUrl: `https://www.youtube.com/watch?v=${vid}`,
+            trackTitle: `Host Track #${i}`,
+            durationSec: 180 + i,
+          },
+          resolve,
+        );
+      });
+
+      expect(ack.ok).toBe(true);
+      expect(ack.data?.items).toHaveLength(i);
+    }
+
+    expect(mockQueueRepo.countWaitingByUser).not.toHaveBeenCalled();
+    expect(storedItems).toHaveLength(8);
+    expect(storedItems[0].status).toBe('PLAYING');
+    expect(storedItems.slice(1).map((t) => t.trackTitle)).toEqual([
+      'Host Track #2',
+      'Host Track #3',
+      'Host Track #4',
+      'Host Track #5',
+      'Host Track #6',
+      'Host Track #7',
+      'Host Track #8',
+    ]);
   });
 });
 
