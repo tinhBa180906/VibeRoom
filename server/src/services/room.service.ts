@@ -1,7 +1,17 @@
 import crypto from 'crypto';
+import { presetRepository } from '../repositories/preset.repository';
+import { queueRepository } from '../repositories/queue.repository';
 import { roomRepository, RoomWithDetails } from '../repositories/room.repository';
+import { stateStore } from '../sockets/state.store';
+import { PlaybackState } from '../sockets/types';
 import { ForbiddenError, NotFoundError } from '../utils/errors';
 import { CreateRoomInput, ListRoomsQuery, UpdateRoomInput } from '../validators/room.validator';
+import {
+  buildYouTubeMaxResThumbnail,
+  detectTrackSource,
+  extractYouTubeVideoId,
+  upgradeSoundCloudArtwork,
+} from './trackMetadata.service';
 
 export const MAX_ROOM_PARTICIPANTS = 50;
 
@@ -14,6 +24,14 @@ function generateCode(length: number): string {
     out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
   return out;
+}
+
+export interface RoomCurrentTrackDto {
+  title: string;
+  thumbnailUrl: string | null;
+  trackUrl: string;
+  source: 'YOUTUBE' | 'SOUNDCLOUD';
+  isPlaying: boolean;
 }
 
 export interface RoomSummaryDto {
@@ -32,6 +50,7 @@ export interface RoomSummaryDto {
   };
   participantCount: number;
   maxParticipants: number;
+  currentTrack: RoomCurrentTrackDto | null;
 }
 
 export interface RoomDetailDto extends RoomSummaryDto {
@@ -48,7 +67,65 @@ export interface RoomDetailDto extends RoomSummaryDto {
   }>;
 }
 
-function toRoomSummary(room: RoomWithDetails): RoomSummaryDto {
+function normalizeSource(sourceType: string, trackUrl: string): 'YOUTUBE' | 'SOUNDCLOUD' {
+  if (sourceType === 'SOUNDCLOUD') return 'SOUNDCLOUD';
+  if (sourceType === 'YOUTUBE') return 'YOUTUBE';
+  return detectTrackSource(trackUrl) === 'SOUNDCLOUD' ? 'SOUNDCLOUD' : 'YOUTUBE';
+}
+
+function resolveDisplayThumbnail(
+  rawThumbnail: string | null | undefined,
+  source: 'YOUTUBE' | 'SOUNDCLOUD',
+  trackUrl: string,
+): string | null {
+  if (rawThumbnail && rawThumbnail.trim().length > 0) {
+    return source === 'SOUNDCLOUD' ? upgradeSoundCloudArtwork(rawThumbnail) : rawThumbnail.trim();
+  }
+  if (source === 'YOUTUBE') {
+    const videoId = extractYouTubeVideoId(trackUrl);
+    if (videoId) return buildYouTubeMaxResThumbnail(videoId);
+  }
+  return null;
+}
+
+function resolveCurrentTrack(
+  room: RoomWithDetails,
+  playbackState?: PlaybackState | null,
+): RoomCurrentTrackDto | null {
+  const items = Array.isArray(room.queueItems) ? room.queueItems : [];
+  if (items.length === 0) return null;
+
+  const matchedByPlayback =
+    playbackState?.trackId ? items.find((q) => q.id === playbackState.trackId) : undefined;
+  const activeItem =
+    matchedByPlayback ?? items.find((q) => q.status === 'PLAYING') ?? items[0];
+
+  if (!activeItem) return null;
+
+  const source = normalizeSource(activeItem.sourceType, activeItem.trackUrl);
+  const thumbnailUrl = resolveDisplayThumbnail(
+    activeItem.thumbnailUrl,
+    source,
+    activeItem.trackUrl,
+  );
+  const isPlaying =
+    playbackState && playbackState.trackId
+      ? playbackState.status === 'PLAYING'
+      : activeItem.status === 'PLAYING';
+
+  return {
+    title: activeItem.trackTitle,
+    thumbnailUrl,
+    trackUrl: activeItem.trackUrl,
+    source,
+    isPlaying,
+  };
+}
+
+function toRoomSummary(
+  room: RoomWithDetails,
+  playbackState?: PlaybackState | null,
+): RoomSummaryDto {
   return {
     id: room.id,
     roomCode: room.roomCode,
@@ -61,13 +138,18 @@ function toRoomSummary(room: RoomWithDetails): RoomSummaryDto {
     host: room.host,
     participantCount: room.participants.length,
     maxParticipants: MAX_ROOM_PARTICIPANTS,
+    currentTrack: resolveCurrentTrack(room, playbackState),
   };
 }
 
-function toRoomDetail(room: RoomWithDetails, currentUserId: string): RoomDetailDto {
+function toRoomDetail(
+  room: RoomWithDetails,
+  currentUserId: string,
+  playbackState?: PlaybackState | null,
+): RoomDetailDto {
   const isHost = room.hostId === currentUserId;
   return {
-    ...toRoomSummary(room),
+    ...toRoomSummary(room, playbackState),
     ...(isHost ? { inviteCode: room.inviteCode } : {}),
     isHost,
     participants: room.participants.map((p) => ({
@@ -84,6 +166,15 @@ function toRoomDetail(room: RoomWithDetails, currentUserId: string): RoomDetailD
 
 export class RoomService {
   async createRoom(userId: string, input: CreateRoomInput): Promise<RoomDetailDto> {
+    let presetToSeed: Awaited<ReturnType<typeof presetRepository.findById>> = null;
+    if (input.presetTrackId) {
+      const preset = await presetRepository.findById(input.presetTrackId);
+      if (!preset || !preset.isActive) {
+        throw new NotFoundError('Không tìm thấy bài nhạc mẫu khả dụng', 'PRESET_NOT_FOUND');
+      }
+      presetToSeed = preset;
+    }
+
     let roomCode = generateCode(8);
     for (let attempt = 0; attempt < 5; attempt++) {
       const existing = await roomRepository.findByCode(roomCode);
@@ -103,6 +194,52 @@ export class RoomService {
       inviteCode,
     });
 
+    if (presetToSeed) {
+      const source = normalizeSource(presetToSeed.sourceType, presetToSeed.trackUrl);
+      const seededThumb = resolveDisplayThumbnail(
+        presetToSeed.thumbnailUrl,
+        source,
+        presetToSeed.trackUrl,
+      );
+
+      const addedItem = await queueRepository.addItem({
+        roomId: created.id,
+        addedBy: userId,
+        sourceType: presetToSeed.sourceType,
+        trackUrl: presetToSeed.trackUrl,
+        trackTitle: presetToSeed.title,
+        thumbnailUrl: seededThumb,
+        durationSec: 180,
+        status: 'PLAYING',
+        orderIndex: 0,
+      });
+
+      const initialPlayback: PlaybackState = {
+        trackId: addedItem.id,
+        status: 'PLAYING',
+        position: 0,
+        serverTimestamp: Date.now(),
+      };
+      await stateStore.setPlaybackState(created.id, initialPlayback);
+
+      const roomWithSeededTrack: RoomWithDetails = {
+        ...created,
+        queueItems: [
+          {
+            id: addedItem.id,
+            trackTitle: addedItem.trackTitle,
+            trackUrl: addedItem.trackUrl,
+            thumbnailUrl: addedItem.thumbnailUrl,
+            sourceType: addedItem.sourceType,
+            status: addedItem.status,
+            orderIndex: addedItem.orderIndex,
+          },
+        ],
+      };
+
+      return toRoomDetail(roomWithSeededTrack, userId, initialPlayback);
+    }
+
     return toRoomDetail(created, userId);
   }
 
@@ -117,8 +254,12 @@ export class RoomService {
       limit: query.limit,
     });
 
+    const playbackStates = await Promise.all(
+      rooms.map((room) => stateStore.getPlaybackState(room.id)),
+    );
+
     return {
-      rooms: rooms.map(toRoomSummary),
+      rooms: rooms.map((room, idx) => toRoomSummary(room, playbackStates[idx])),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -140,7 +281,8 @@ export class RoomService {
     }
 
     const chosen = available[crypto.randomInt(0, available.length)];
-    return toRoomSummary(chosen);
+    const playback = await stateStore.getPlaybackState(chosen.id);
+    return toRoomSummary(chosen, playback);
   }
 
   async getRoomByCode(
@@ -166,7 +308,8 @@ export class RoomService {
       }
     }
 
-    return toRoomDetail(room, currentUserId);
+    const playback = await stateStore.getPlaybackState(room.id);
+    return toRoomDetail(room, currentUserId, playback);
   }
 
   async updateRoom(
@@ -203,7 +346,8 @@ export class RoomService {
       throw new ForbiddenError('Chỉ Chủ phòng mới có quyền cập nhật thông tin phòng', 'HOST_ONLY');
     }
 
-    return toRoomDetail(updated, currentUserId);
+    const playback = await stateStore.getPlaybackState(updated.id);
+    return toRoomDetail(updated, currentUserId, playback);
   }
 }
 

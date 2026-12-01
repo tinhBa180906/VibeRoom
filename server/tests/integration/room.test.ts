@@ -9,8 +9,10 @@ process.env.JWT_EXPIRES_IN = '1h';
 process.env.BCRYPT_SALT_ROUNDS = '10';
 process.env.CLIENT_URL = 'http://localhost:5173';
 
-const HOST_ID = '11111111-1111-1111-1111-111111111111';
-const LISTENER_ID = '22222222-2222-2222-2222-222222222222';
+const HOST_ID = '11111111-1111-4111-8111-111111111111';
+const LISTENER_ID = '22222222-2222-4222-8222-222222222222';
+const ACTIVE_PRESET_ID = '77777777-7777-4777-8777-777777777777';
+const INACTIVE_PRESET_ID = '88888888-8888-4888-8888-888888888888';
 
 const mockUserRepo = {
   findAuthStatusById: vi.fn(),
@@ -31,6 +33,17 @@ const mockRoomRepo = {
   updateRoomByHost: vi.fn(),
 };
 
+const mockPresetRepo = {
+  findById: vi.fn(),
+  listActive: vi.fn(),
+  listAll: vi.fn(),
+};
+
+const mockQueueRepo = {
+  addItem: vi.fn(),
+  listByRoom: vi.fn(),
+};
+
 vi.mock('../../src/repositories/user.repository', () => ({
   userRepository: mockUserRepo,
   UserRepository: vi.fn(() => mockUserRepo),
@@ -41,6 +54,16 @@ vi.mock('../../src/repositories/room.repository', () => ({
   RoomRepository: vi.fn(() => mockRoomRepo),
 }));
 
+vi.mock('../../src/repositories/preset.repository', () => ({
+  presetRepository: mockPresetRepo,
+  PresetRepository: vi.fn(() => mockPresetRepo),
+}));
+
+vi.mock('../../src/repositories/queue.repository', () => ({
+  queueRepository: mockQueueRepo,
+  QueueRepository: vi.fn(() => mockQueueRepo),
+}));
+
 vi.mock('../../src/config/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
@@ -49,12 +72,13 @@ vi.mock('../../src/config/prisma', () => ({
 }));
 
 let app: typeof import('../../src/app').default;
+let stateStoreRef: typeof import('../../src/sockets/state.store').stateStore;
 let hostToken: string;
 let listenerToken: string;
 
 function buildMockRoom(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     roomCode: 'VIBE1234',
     hostId: HOST_ID,
     title: 'Midnight Lo-fi Room',
@@ -68,7 +92,7 @@ function buildMockRoom(overrides: Record<string, unknown> = {}) {
     participants: [
       {
         id: 'p-1',
-        roomId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        roomId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         userId: HOST_ID,
         isMuted: false,
         joinedAt: new Date(),
@@ -76,22 +100,26 @@ function buildMockRoom(overrides: Record<string, unknown> = {}) {
         user: { id: HOST_ID, username: 'host_user', avatarUrl: null },
       },
     ],
+    queueItems: [],
     ...overrides,
   };
 }
 
 beforeAll(async () => {
-  const [{ default: loadedApp }, { signAccessToken }] = await Promise.all([
+  const [{ default: loadedApp }, { signAccessToken }, { stateStore }] = await Promise.all([
     import('../../src/app'),
     import('../../src/utils/jwt'),
+    import('../../src/sockets/state.store'),
   ]);
   app = loadedApp;
+  stateStoreRef = stateStore;
   hostToken = signAccessToken(HOST_ID, 'USER');
   listenerToken = signAccessToken(LISTENER_ID, 'USER');
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stateStoreRef.clearAll();
   mockUserRepo.findAuthStatusById.mockImplementation(async (id: string) => ({
     id,
     role: 'USER',
@@ -129,6 +157,7 @@ describe('POST /api/rooms', () => {
     expect(res.body.data.room.roomCode).toMatch(/^[A-Z2-9]{8}$/);
     expect(res.body.data.room.inviteCode).toBeNull();
     expect(res.body.data.room.isHost).toBe(true);
+    expect(res.body.data.room.currentTrack).toBeNull();
   });
 
   it('creates a private room and generates inviteCode', async () => {
@@ -157,6 +186,112 @@ describe('POST /api/rooms', () => {
     expect(res.body.data.room.inviteCode).toMatch(/^[A-Z2-9]{8}$/);
   });
 
+  it('creates a room with presetTrackId and seeds the preset track into queue_items', async () => {
+    mockPresetRepo.findById.mockResolvedValue({
+      id: ACTIVE_PRESET_ID,
+      createdBy: HOST_ID,
+      title: 'Lofi Hip Hop Radio',
+      genreTag: 'Lo-fi',
+      sourceType: 'YOUTUBE',
+      trackUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+      thumbnailUrl: null,
+      isActive: true,
+    });
+    mockRoomRepo.findByCode.mockResolvedValue(null);
+    mockRoomRepo.createRoom.mockImplementation(async (data) =>
+      buildMockRoom({
+        roomCode: data.roomCode,
+        title: data.title,
+        genreTag: data.genreTag,
+        themeId: data.themeId,
+        isPrivate: data.isPrivate,
+      }),
+    );
+    mockQueueRepo.addItem.mockImplementation(async (item) => ({
+      id: '99999999-9999-4999-8999-999999999999',
+      ...item,
+      upvotesCount: 0,
+      status: item.status ?? 'PLAYING',
+    }));
+
+    const res = await request(app)
+      .post('/api/rooms')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        title: 'Phòng Lo-fi của host_user',
+        genreTag: 'Lo-fi',
+        themeId: 'midnight-rain',
+        isPrivate: false,
+        presetTrackId: ACTIVE_PRESET_ID,
+      });
+
+    expect(res.status).toBe(201);
+    expect(mockPresetRepo.findById).toHaveBeenCalledWith(ACTIVE_PRESET_ID);
+    expect(mockQueueRepo.addItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        addedBy: HOST_ID,
+        sourceType: 'YOUTUBE',
+        trackUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+        trackTitle: 'Lofi Hip Hop Radio',
+        thumbnailUrl: 'https://i.ytimg.com/vi/jfKfPfyJRdk/maxresdefault.jpg',
+        status: 'PLAYING',
+        orderIndex: 0,
+      }),
+    );
+    expect(res.body.data.room.currentTrack).toEqual({
+      title: 'Lofi Hip Hop Radio',
+      thumbnailUrl: 'https://i.ytimg.com/vi/jfKfPfyJRdk/maxresdefault.jpg',
+      trackUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+      source: 'YOUTUBE',
+      isPlaying: true,
+    });
+  });
+
+  it('returns 404 PRESET_NOT_FOUND when presetTrackId does not exist or is inactive', async () => {
+    mockPresetRepo.findById.mockResolvedValueOnce(null);
+
+    const resMissing = await request(app)
+      .post('/api/rooms')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        title: 'Phòng nhạc mẫu lỗi',
+        genreTag: 'Lo-fi',
+        themeId: 'midnight-rain',
+        isPrivate: false,
+        presetTrackId: ACTIVE_PRESET_ID,
+      });
+
+    expect(resMissing.status).toBe(404);
+    expect(resMissing.body.code).toBe('PRESET_NOT_FOUND');
+    expect(mockRoomRepo.createRoom).not.toHaveBeenCalled();
+
+    mockPresetRepo.findById.mockResolvedValueOnce({
+      id: INACTIVE_PRESET_ID,
+      createdBy: HOST_ID,
+      title: 'Hidden Preset',
+      genreTag: 'Indie',
+      sourceType: 'SOUNDCLOUD',
+      trackUrl: 'https://soundcloud.com/artist/hidden',
+      thumbnailUrl: null,
+      isActive: false,
+    });
+
+    const resInactive = await request(app)
+      .post('/api/rooms')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({
+        title: 'Phòng nhạc mẫu ẩn',
+        genreTag: 'Indie',
+        themeId: 'saigon-night',
+        isPrivate: false,
+        presetTrackId: INACTIVE_PRESET_ID,
+      });
+
+    expect(resInactive.status).toBe(404);
+    expect(resInactive.body.code).toBe('PRESET_NOT_FOUND');
+    expect(mockRoomRepo.createRoom).not.toHaveBeenCalled();
+  });
+
   it('rejects title shorter than 3 chars with 400 VALIDATION_ERROR', async () => {
     const res = await request(app)
       .post('/api/rooms')
@@ -173,19 +308,50 @@ describe('POST /api/rooms', () => {
 });
 
 describe('GET /api/rooms', () => {
-  it('returns only public active rooms (BR-06) with pagination', async () => {
+  it('returns only public active rooms (BR-06) with pagination and currentTrack enrichment', async () => {
+    const roomWithYoutube = buildMockRoom({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      roomCode: 'LIVE1111',
+      isPrivate: false,
+      queueItems: [
+        {
+          id: 'q-1',
+          trackTitle: 'Midnight City Beats',
+          trackUrl: 'https://youtu.be/5qap5aO4i9A',
+          thumbnailUrl: null,
+          sourceType: 'YOUTUBE',
+          status: 'PLAYING',
+          orderIndex: 0,
+        },
+      ],
+    });
+    const emptyRoom = buildMockRoom({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+      roomCode: 'IDLE2222',
+      isPrivate: false,
+      queueItems: [],
+    });
+
     mockRoomRepo.listPublicActiveRooms.mockResolvedValue({
-      rooms: [buildMockRoom({ isPrivate: false })],
-      total: 1,
+      rooms: [roomWithYoutube, emptyRoom],
+      total: 2,
     });
 
     const res = await request(app).get('/api/rooms?genre=Lo-fi&page=1&limit=10');
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.rooms).toHaveLength(1);
+    expect(res.body.data.rooms).toHaveLength(2);
     expect(res.body.data.rooms[0].isPrivate).toBe(false);
     expect(res.body.data.rooms[0]).not.toHaveProperty('inviteCode');
+    expect(res.body.data.rooms[0].currentTrack).toEqual({
+      title: 'Midnight City Beats',
+      thumbnailUrl: 'https://i.ytimg.com/vi/5qap5aO4i9A/maxresdefault.jpg',
+      trackUrl: 'https://youtu.be/5qap5aO4i9A',
+      source: 'YOUTUBE',
+      isPlaying: true,
+    });
+    expect(res.body.data.rooms[1].currentTrack).toBeNull();
     expect(mockRoomRepo.listPublicActiveRooms).toHaveBeenCalledWith({
       search: undefined,
       genre: 'Lo-fi',

@@ -28,6 +28,7 @@ export const createRoomSchema = z
       .max(30, 'Mã chủ đề tối đa 30 ký tự')
       .default('midnight-rain'),
     isPrivate: z.boolean().default(false),
+    presetTrackId: z.string().uuid('Mã bài nhạc mẫu không hợp lệ').optional(),
   })
   .strict();
 

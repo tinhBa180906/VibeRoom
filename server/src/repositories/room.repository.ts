@@ -11,12 +11,30 @@ export const ROOM_WITH_DETAILS_INCLUDE = {
   host: { select: SAFE_USER_SELECT },
   participants: {
     where: { leftAt: null },
-    orderBy: { joinedAt: 'asc' as const },
+    orderBy: { joinedAt: 'asc' },
     include: {
       user: { select: SAFE_USER_SELECT },
     },
   },
-} as const;
+  queueItems: {
+    where: { status: { in: ['PLAYING', 'WAITING'] } },
+    orderBy: [
+      { status: 'desc' },
+      { orderIndex: 'asc' },
+      { upvotesCount: 'desc' },
+    ],
+    take: 5,
+    select: {
+      id: true,
+      trackTitle: true,
+      trackUrl: true,
+      thumbnailUrl: true,
+      sourceType: true,
+      status: true,
+      orderIndex: true,
+    },
+  },
+} satisfies Prisma.RoomInclude;
 
 export type RoomWithDetails = Prisma.RoomGetPayload<{
   include: typeof ROOM_WITH_DETAILS_INCLUDE;
