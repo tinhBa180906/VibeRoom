@@ -5,34 +5,54 @@ import { cn } from '@/lib/utils';
 import { Sidebar } from './Sidebar';
 
 export interface RoomLayoutProps {
+  backdrop?: React.ReactNode;
   mainStage: React.ReactNode;
   collaborationPanel: React.ReactNode;
   zenMode?: boolean;
+  onExitZenMode?: () => void;
   onOpenCreateRoom?: () => void;
 }
 
 type MobileTab = 'stage' | 'collab' | 'friends';
 
 export function RoomLayout({
+  backdrop,
   mainStage,
   collaborationPanel,
   zenMode = false,
+  onExitZenMode,
   onOpenCreateRoom,
 }: RoomLayoutProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [mobileTab, setMobileTab] = React.useState<MobileTab>('stage');
 
+  // Allow pressing Escape to exit Focus / Zen Mode
+  React.useEffect(() => {
+    if (!zenMode || !onExitZenMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onExitZenMode();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zenMode, onExitZenMode]);
+
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-background text-text-primary lg:flex-row">
-      {/* Column 1: Left Navigation & Social Sidebar (Desktop) */}
-      <div className="hidden lg:block shrink-0">
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-          onOpenCreateRoom={onOpenCreateRoom}
-        />
-      </div>
+    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row">
+      {/* Ambient Backdrop Layer */}
+      {backdrop}
+
+      {/* Column 1: Left Navigation & Social Sidebar (Desktop — hidden smoothly in Zen Mode) */}
+      {!zenMode && (
+        <div className="relative z-10 hidden lg:block shrink-0">
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+            onOpenCreateRoom={onOpenCreateRoom}
+            className="bg-black/30 backdrop-blur-2xl border-white/[0.07]"
+          />
+        </div>
+      )}
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
@@ -56,7 +76,7 @@ export function RoomLayout({
       )}
 
       {/* Mobile Top Header */}
-      <div className="flex h-12 items-center justify-between border-b border-border bg-surface px-4 lg:hidden shrink-0">
+      <div className="relative z-10 flex h-12 items-center justify-between border-b border-white/[0.07] bg-black/35 backdrop-blur-xl px-4 lg:hidden shrink-0">
         <Button
           variant="ghost"
           size="icon"
@@ -73,18 +93,18 @@ export function RoomLayout({
       {/* Column 2: Main Stage (Flexible) */}
       <main
         className={cn(
-          'flex-1 min-w-0 min-h-0 flex-col overflow-y-auto',
+          'relative z-10 flex-1 min-w-0 min-h-0 flex-col overflow-y-auto',
           mobileTab === 'stage' ? 'flex' : 'hidden lg:flex',
         )}
       >
         {mainStage}
       </main>
 
-      {/* Column 3: Collaboration Panel (~340px, hidden in Zen Mode on desktop) */}
+      {/* Column 3: Collaboration Panel (~340px, Glassmorphism, hidden in Zen Mode) */}
       {!zenMode && (
         <aside
           className={cn(
-            'w-full lg:w-[340px] shrink-0 border-l border-border bg-surface/90 backdrop-blur-md flex-col min-h-0',
+            'relative z-10 w-full lg:w-[340px] shrink-0 border-l border-white/[0.08] bg-black/30 backdrop-blur-2xl flex-col min-h-0',
             mobileTab === 'collab' ? 'flex flex-1 lg:flex-initial' : 'hidden lg:flex',
           )}
         >
@@ -94,22 +114,25 @@ export function RoomLayout({
 
       {/* Mobile Friends View */}
       {mobileTab === 'friends' && (
-        <div className="flex-1 min-h-0 overflow-y-auto lg:hidden">
-          <Sidebar onOpenCreateRoom={onOpenCreateRoom} className="w-full border-r-0" />
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto lg:hidden">
+          <Sidebar
+            onOpenCreateRoom={onOpenCreateRoom}
+            className="w-full border-r-0 bg-black/25 backdrop-blur-xl"
+          />
         </div>
       )}
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Điều hướng phòng"
-        className="flex h-14 items-center justify-around border-t border-border bg-surface px-2 lg:hidden shrink-0"
+        className="relative z-10 flex h-14 items-center justify-around border-t border-white/[0.08] bg-black/45 backdrop-blur-xl px-2 lg:hidden shrink-0"
       >
         <button
           type="button"
           onClick={() => setMobileTab('stage')}
           className={cn(
             'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
-            mobileTab === 'stage' ? 'text-primary-hover' : 'text-text-muted',
+            mobileTab === 'stage' ? 'text-white' : 'text-white/55',
           )}
         >
           <Disc3 className="h-4 w-4" />
@@ -120,7 +143,7 @@ export function RoomLayout({
           onClick={() => setMobileTab('collab')}
           className={cn(
             'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
-            mobileTab === 'collab' ? 'text-primary-hover' : 'text-text-muted',
+            mobileTab === 'collab' ? 'text-white' : 'text-white/55',
           )}
         >
           <div className="flex items-center gap-1">
@@ -134,7 +157,7 @@ export function RoomLayout({
           onClick={() => setMobileTab('friends')}
           className={cn(
             'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
-            mobileTab === 'friends' ? 'text-primary-hover' : 'text-text-muted',
+            mobileTab === 'friends' ? 'text-white' : 'text-white/55',
           )}
         >
           <Users className="h-4 w-4" />

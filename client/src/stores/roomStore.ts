@@ -37,6 +37,7 @@ export interface RealtimeQueueItem {
   sourceType: 'YOUTUBE' | 'SOUNDCLOUD' | 'PRESET';
   trackUrl: string;
   trackTitle: string;
+  thumbnailUrl?: string | null;
   durationSec: number;
   upvotesCount: number;
   status: 'WAITING' | 'PLAYING' | 'PLAYED' | 'ERROR';

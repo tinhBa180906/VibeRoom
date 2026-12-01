@@ -1,6 +1,6 @@
-import { QueueSourceType } from '@prisma/client';
 import { queueRepository } from '../../repositories/queue.repository';
 import { roomRepository } from '../../repositories/room.repository';
+import { detectTrackSource, trackMetadataService } from '../../services/trackMetadata.service';
 import {
   AppServer,
   AppSocket,
@@ -14,65 +14,6 @@ import {
 
 const MAX_WAITING_TRACKS_PER_USER = 3;
 
-function detectSourceType(rawUrl: string): QueueSourceType | null {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'youtube.com' ||
-      host === 'www.youtube.com' ||
-      host === 'm.youtube.com' ||
-      host === 'youtu.be' ||
-      host === 'music.youtube.com'
-    ) {
-      return 'YOUTUBE';
-    }
-    if (host === 'soundcloud.com' || host === 'www.soundcloud.com' || host === 'm.soundcloud.com') {
-      return 'SOUNDCLOUD';
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchTrackMetadata(
-  trackUrl: string,
-  sourceType: QueueSourceType,
-): Promise<{ title: string; durationSec: number }> {
-  const fallbackTitle =
-    sourceType === 'YOUTUBE' ? 'YouTube Track' : 'SoundCloud Track';
-
-  // Skip outbound oEmbed lookup during unit/integration tests
-  if (process.env.NODE_ENV === 'test') {
-    return { title: fallbackTitle, durationSec: 180 };
-  }
-
-  try {
-    const endpoint =
-      sourceType === 'YOUTUBE'
-        ? `https://www.youtube.com/oembed?url=${encodeURIComponent(trackUrl)}&format=json`
-        : `https://soundcloud.com/oembed?url=${encodeURIComponent(trackUrl)}&format=json`;
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(endpoint, { signal: controller.signal });
-    clearTimeout(timer);
-
-    if (!res.ok) return { title: fallbackTitle, durationSec: 180 };
-    const data = (await res.json()) as { title?: unknown };
-    const title =
-      typeof data.title === 'string' && data.title.trim().length > 0
-        ? data.title.trim().slice(0, 200)
-        : fallbackTitle;
-
-    return { title, durationSec: 180 };
-  } catch {
-    return { title: fallbackTitle, durationSec: 180 };
-  }
-}
-
 export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
   // Add track to collaborative queue (BR-03: max 3 WAITING per user)
   socket.on('queue:add', async (rawPayload: unknown, ack?: SocketAck) => {
@@ -84,7 +25,7 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
       }
 
       const { roomId, trackUrl } = parsed.data;
-      const sourceType = detectSourceType(trackUrl);
+      const sourceType = detectTrackSource(trackUrl);
       if (!sourceType) {
         emitSocketError(
           socket,
@@ -113,18 +54,19 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
         return;
       }
 
-      const [{ title, durationSec }, orderIndex] = await Promise.all([
-        fetchTrackMetadata(trackUrl, sourceType),
+      const [resolved, orderIndex] = await Promise.all([
+        trackMetadataService.resolveTrackMetadata(trackUrl),
         queueRepository.getNextOrderIndex(roomId),
       ]);
 
       const added = await queueRepository.addItem({
         roomId,
         addedBy: userId,
-        sourceType,
-        trackUrl,
-        trackTitle: title,
-        durationSec,
+        sourceType: resolved?.sourceType ?? sourceType,
+        trackUrl: resolved?.canonicalUrl ?? trackUrl,
+        trackTitle: resolved?.title ?? (sourceType === 'YOUTUBE' ? 'YouTube Track' : 'SoundCloud Track'),
+        thumbnailUrl: resolved?.thumbnailUrl ?? null,
+        durationSec: resolved?.durationSec ?? 180,
         status: 'WAITING',
         orderIndex,
       });

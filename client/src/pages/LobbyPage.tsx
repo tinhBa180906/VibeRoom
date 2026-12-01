@@ -77,7 +77,7 @@ export function LobbyPage() {
     <AppShell onOpenCreateRoom={handleOpenCreate}>
       <div className="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8 space-y-6">
         {/* Hero Banner */}
-        <section className="relative overflow-hidden rounded-2xl border border-border-strong bg-gradient-to-br from-primary/20 via-surface to-accent/10 p-6 sm:p-8 shadow-glass">
+        <section className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br from-primary/15 via-white/[0.03] to-accent/10 backdrop-blur-2xl p-6 sm:p-9 shadow-[0_20px_60px_rgba(0,0,0,0.45)]">
           <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
             <div className="space-y-2 max-w-xl">
               <Badge variant="primary" className="text-[11px]">

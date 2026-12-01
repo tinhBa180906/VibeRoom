@@ -56,6 +56,7 @@ export class QueueRepository {
     sourceType: QueueSourceType;
     trackUrl: string;
     trackTitle: string;
+    thumbnailUrl?: string | null;
     durationSec: number;
     status?: QueueItemStatus;
     orderIndex: number;
@@ -67,6 +68,7 @@ export class QueueRepository {
         sourceType: data.sourceType,
         trackUrl: data.trackUrl,
         trackTitle: data.trackTitle,
+        thumbnailUrl: data.thumbnailUrl ?? null,
         durationSec: data.durationSec,
         status: data.status ?? 'WAITING',
         orderIndex: data.orderIndex,

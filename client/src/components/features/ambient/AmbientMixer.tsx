@@ -51,7 +51,7 @@ export function AmbientMixer() {
   const activeCount = channels.filter((c) => c.volume > 0).length;
 
   return (
-    <div className="rounded-xl border border-border bg-surface/85 backdrop-blur-md p-4 space-y-3">
+    <div className="rounded-2xl border border-white/12 bg-[#0d1018]/92 backdrop-blur-2xl p-4 shadow-[0_24px_64px_rgba(0,0,0,0.75)] space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Sliders className="h-4 w-4 text-accent" />

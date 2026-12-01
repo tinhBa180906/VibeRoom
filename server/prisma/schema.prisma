@@ -193,6 +193,7 @@ model QueueItem {
   sourceType   QueueSourceType @map("source_type")
   trackUrl     String          @map("track_url") @db.Text
   trackTitle   String          @map("track_title") @db.VarChar(200)
+  thumbnailUrl String?         @map("thumbnail_url") @db.Text
   durationSec  Int             @map("duration_sec")
   upvotesCount Int             @default(0) @map("upvotes_count")
   status       QueueItemStatus @default(WAITING)

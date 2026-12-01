@@ -85,13 +85,13 @@ export function Sidebar({
     <>
       <aside
         className={cn(
-          'flex h-full flex-col border-r border-border bg-surface/95 backdrop-blur-xl transition-all duration-200',
+          'flex h-full flex-col border-r border-white/[0.07] bg-[#0c0e16]/85 backdrop-blur-2xl transition-all duration-200',
           collapsed ? 'w-[72px]' : 'w-[260px]',
           className,
         )}
       >
         {/* Brand Header */}
-        <div className="flex h-14 items-center justify-between border-b border-border px-3.5">
+        <div className="flex h-14 items-center justify-between border-b border-white/[0.06] px-4">
           <Link to="/" className="flex items-center gap-2.5 overflow-hidden">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/20 border border-primary/40 text-primary-hover shadow-glow-primary">
               <Headphones className="h-5 w-5" />
@@ -170,7 +170,7 @@ export function Sidebar({
 
         {/* Personal 24h Status Card */}
         {!collapsed && (
-          <div className="mx-3 mb-3 rounded-lg border border-border bg-glass p-3 space-y-2">
+          <div className="mx-3 mb-3 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 space-y-2.5">
             {isAuthenticated && user ? (
               <>
                 <div className="flex items-center gap-2.5">
@@ -235,7 +235,7 @@ export function Sidebar({
         )}
 
         {/* Real Friends & Public Room Presence */}
-        <div className="flex-1 min-h-0 flex flex-col border-t border-border px-3 pt-3">
+        <div className="flex-1 min-h-0 flex flex-col border-t border-white/[0.06] px-3 pt-3">
           {!collapsed ? (
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-text-subtle">
@@ -346,7 +346,7 @@ export function Sidebar({
         </div>
 
         {/* Footer Auth Action */}
-        <div className="border-t border-border p-3">
+        <div className="border-t border-white/[0.06] p-3">
           {isAuthenticated ? (
             <button
               type="button"

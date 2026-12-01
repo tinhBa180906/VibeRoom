@@ -2,6 +2,7 @@ import { SavedTrack } from '@prisma/client';
 import { savedTrackRepository } from '../repositories/savedTrack.repository';
 import { ConflictError, NotFoundError } from '../utils/errors';
 import { CreateSavedTrackInput } from '../validators/savedTrack.validator';
+import { trackMetadataService } from './trackMetadata.service';
 
 export class SavedTrackService {
   async listSavedTracks(userId: string): Promise<SavedTrack[]> {
@@ -14,12 +15,18 @@ export class SavedTrackService {
       throw new ConflictError('Bài hát này đã có trong danh sách đã lưu của bạn', 'ALREADY_SAVED');
     }
 
+    let thumbnailUrl = input.thumbnailUrl ?? null;
+    if (!thumbnailUrl && process.env.NODE_ENV !== 'test') {
+      const meta = await trackMetadataService.resolveTrackMetadata(input.trackUrl);
+      thumbnailUrl = meta?.thumbnailUrl ?? null;
+    }
+
     return savedTrackRepository.create({
       userId,
       sourceType: input.sourceType,
       trackUrl: input.trackUrl,
       trackTitle: input.trackTitle,
-      thumbnailUrl: input.thumbnailUrl ?? null,
+      thumbnailUrl,
     });
   }
 

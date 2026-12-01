@@ -8,7 +8,6 @@ import {
   Check,
   Copy,
   Crown,
-  EyeOff,
   Flag,
   Globe,
   KeyRound,
@@ -19,16 +18,16 @@ import {
   MessageSquare,
   Mic,
   MicOff,
-  Radio,
+  Minimize2,
   Share2,
   UserX,
   Users,
 } from 'lucide-react';
 import { RoomLayout } from '@/components/layout';
-import { AmbientMixer } from '@/components/features/ambient/AmbientMixer';
 import { LiveChatBox } from '@/components/features/chat/LiveChatBox';
 import { ReactionBar } from '@/components/features/chat/ReactionBar';
-import { PlayerBar } from '@/components/features/player/PlayerBar';
+import { AmbientBackdrop } from '@/components/features/player/AmbientBackdrop';
+import { MediaStage } from '@/components/features/player/MediaStage';
 import { PomodoroWidget } from '@/components/features/pomodoro/PomodoroWidget';
 import { QueueList } from '@/components/features/queue/QueueList';
 import { CreateRoomModal } from '@/components/features/room/CreateRoomModal';
@@ -54,9 +53,8 @@ import {
   TabsTrigger,
   Tooltip,
 } from '@/components/ui';
-import { cn } from '@/lib/utils';
 import { getApiErrorCode, getApiErrorMessage } from '@/services/api';
-import { getRoomThemeGradient, roomService } from '@/services/room.service';
+import { roomService } from '@/services/room.service';
 import { createRoomSocket, ReactionType, SocketAckResponse } from '@/services/socket';
 import { useAuthStore } from '@/stores/authStore';
 import {
@@ -68,6 +66,29 @@ import {
   RoomParticipantState,
   useRoomStore,
 } from '@/stores/roomStore';
+
+function deriveArtworkUrl(track: RealtimeQueueItem | null): string | null {
+  if (!track) return null;
+  if (track.thumbnailUrl) return track.thumbnailUrl;
+
+  // Fallback client-side extraction for YouTube URLs without saved thumbnailUrl
+  try {
+    const parsed = new URL(track.trackUrl);
+    const host = parsed.hostname.toLowerCase();
+    let videoId: string | null = null;
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.split('/').filter(Boolean)[0] ?? null;
+    } else if (host.includes('youtube.com')) {
+      videoId = parsed.searchParams.get('v');
+    }
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return null;
+}
 
 export function RoomPage() {
   const { roomCode = '' } = useParams<{ roomCode: string }>();
@@ -122,7 +143,6 @@ export function RoomPage() {
   const [queueError, setQueueError] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
 
-  // Step 1: Validate room access & fetch initial metadata via REST API
   const {
     data: initialRoom,
     isLoading,
@@ -143,7 +163,6 @@ export function RoomPage() {
     toastTimerRef.current = setTimeout(() => setToastError(null), 4000);
   };
 
-  // Step 2: Connect Socket.IO & register real-time listeners once REST access succeeds
   useEffect(() => {
     if (!initialRoom) return;
 
@@ -296,7 +315,7 @@ export function RoomPage() {
 
   if (isLoading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-background text-text-muted">
+      <div className="flex h-screen w-full items-center justify-center bg-[#09090d] text-text-muted">
         <div className="flex items-center gap-2 text-sm">
           <Loader2 className="h-4 w-4 animate-spin text-primary-hover" />
           <span>Đang kết nối vào phòng #{roomCode}...</span>
@@ -307,8 +326,8 @@ export function RoomPage() {
 
   if (isError && errorCode === 'INVALID_INVITE_CODE') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4">
-        <Card className="w-full max-w-md border-border-strong">
+      <div className="flex min-h-screen items-center justify-center bg-[#09090d] p-4">
+        <Card className="w-full max-w-md border-white/10 bg-white/[0.04] backdrop-blur-2xl">
           <CardHeader className="text-center space-y-2">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/15 border border-accent/40 text-accent-hover">
               <KeyRound className="h-6 w-6" />
@@ -358,8 +377,8 @@ export function RoomPage() {
 
   if (isError || !initialRoom) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4">
-        <Card className="w-full max-w-md border-danger/40 text-center p-6 space-y-4">
+      <div className="flex min-h-screen items-center justify-center bg-[#09090d] p-4">
+        <Card className="w-full max-w-md border-danger/40 bg-white/[0.04] backdrop-blur-2xl text-center p-6 space-y-4">
           <AlertCircle className="mx-auto h-10 w-10 text-danger" />
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-text-primary">Không thể truy cập phòng</h2>
@@ -400,6 +419,9 @@ export function RoomPage() {
     queueItems.find((q) => q.status === 'PLAYING') ??
     queueItems.find((q) => q.status === 'WAITING') ??
     null;
+
+  const resolvedArtworkUrl = deriveArtworkUrl(currentTrack);
+  const isPlayingVisual = playbackState.status === 'PLAYING' && Boolean(currentTrack);
 
   // --- Socket Emitters ---
 
@@ -526,125 +548,87 @@ export function RoomPage() {
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const isPlayingVisual = playbackState.status === 'PLAYING' && Boolean(currentTrack);
-
   const mainStage = (
-    <div className="flex flex-1 flex-col min-h-0 p-4 gap-4">
-      {/* Transient Socket Error Banner */}
-      {toastError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/15 px-3 py-2 text-xs text-danger"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{toastError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToastError(null)}
-            className="text-[11px] underline cursor-pointer"
-          >
-            Đóng
-          </button>
-        </div>
-      )}
-
-      {/* Room Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface/85 backdrop-blur-md px-4 py-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-base font-bold text-text-primary">{activeRoom.title}</h1>
-            {activeRoom.isPrivate ? (
-              <Badge variant="accent">
-                <Lock className="h-3 w-3" />
-                Private
+    <div className="relative flex flex-1 flex-col min-h-0">
+      {/* Minimalist Translucent Top Bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-black/20 backdrop-blur-xl px-5 py-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  connectionStatus === 'connected' ? 'bg-success' : 'bg-accent animate-pulse'
+                }`}
+                title={connectionStatus === 'connected' ? 'Đã kết nối thời gian thực' : 'Đang kết nối...'}
+              />
+              <h1 className="truncate text-sm sm:text-base font-semibold tracking-tight text-white">
+                {activeRoom.title}
+              </h1>
+              <Badge
+                variant="outline"
+                className="hidden sm:inline-flex border-white/12 bg-white/[0.04] text-[10px] text-white/75"
+              >
+                {activeRoom.genreTag}
               </Badge>
-            ) : (
-              <Badge variant="success">
-                <Globe className="h-3 w-3" />
-                Public
-              </Badge>
-            )}
-            <Badge variant="primary">{activeRoom.genreTag}</Badge>
-            {activeIsHost && <Badge variant="accent">Host</Badge>}
-            <Badge
-              variant={connectionStatus === 'connected' ? 'success' : 'outline'}
-              className="text-[10px]"
-            >
-              {connectionStatus === 'connected'
-                ? 'Live'
-                : connectionStatus === 'reconnecting'
-                  ? 'Đang kết nối lại...'
-                  : 'Đang kết nối...'}
-            </Badge>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-text-muted">
-            <span className="font-mono">#{activeRoom.roomCode}</span>
-            <span>•</span>
-            <span>{activeParticipants.length}/50 thành viên</span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Participants Button (opens Moderation & Member Dialog) */}
-          <button
-            type="button"
-            onClick={() => setMembersOpen(true)}
-            className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-elevated/80 px-2.5 py-1 hover:border-border-accent transition-colors cursor-pointer"
-            title="Xem danh sách thành viên & kiểm duyệt"
-          >
-            <div className="hidden sm:flex items-center -space-x-2">
-              {activeParticipants.slice(0, 3).map((p) => (
-                <Avatar
-                  key={p.id}
-                  src={p.avatarUrl ?? undefined}
-                  name={p.username}
-                  size="sm"
-                  isHost={p.isHost}
-                  status="listening"
-                />
-              ))}
+              {activeRoom.isPrivate ? (
+                <Lock className="h-3.5 w-3.5 text-accent shrink-0" aria-label="Phòng riêng tư" />
+              ) : (
+                <Globe className="h-3.5 w-3.5 text-white/45 shrink-0" aria-label="Phòng công khai" />
+              )}
             </div>
-            <span className="inline-flex items-center gap-1 font-mono text-xs text-text-secondary">
-              <Users className="h-3.5 w-3.5 text-primary-hover" />
-              {activeParticipants.length}
-            </span>
-          </button>
+            <p className="text-[11px] text-white/45">
+              Host: <span className="text-white/70">@{activeRoom.host.username}</span> •{' '}
+              <span className="font-mono">#{activeRoom.roomCode}</span>
+              {activeRoom.isPrivate && activeRoom.inviteCode && (
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="ml-2 inline-flex items-center gap-1 font-mono text-accent-hover hover:underline cursor-pointer"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                  {activeRoom.inviteCode}
+                </button>
+              )}
+            </p>
+          </div>
+        </div>
 
+        {/* Clean Compact Icon Actions */}
+        <div className="flex items-center gap-1.5">
           <PomodoroWidget
             isHost={activeIsHost}
             state={pomodoroState}
             onControl={handlePomodoroControl}
           />
 
-          <Tooltip content={zenMode ? 'Hiện khung Chat & Hàng chờ' : 'Bật Zen Mode (ẩn khung phải)'}>
-            <Button
-              variant={zenMode ? 'primary' : 'ghost'}
-              size="sm"
-              onClick={() => setZenMode((v) => !v)}
-              className="hidden lg:inline-flex h-8 text-xs"
+          <Tooltip content="Thành viên & kiểm duyệt">
+            <button
+              type="button"
+              onClick={() => setMembersOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
             >
-              <EyeOff className="h-3.5 w-3.5" />
-              Zen
+              <Users className="h-3.5 w-3.5 text-white/70" />
+              <span className="font-mono">{activeParticipants.length}</span>
+            </button>
+          </Tooltip>
+
+          <Tooltip content={copied ? 'Đã sao chép link phòng!' : 'Sao chép link mời bạn bè'}>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleCopyInvite}
+              aria-label="Sao chép link phòng"
+              className="h-8 w-8 text-white/70 hover:text-white hover:bg-white/10"
+            >
+              {copied ? (
+                <Check className="h-4 w-4 text-success" />
+              ) : (
+                <Share2 className="h-4 w-4" />
+              )}
             </Button>
           </Tooltip>
 
-          <Button variant="outline" size="sm" onClick={handleCopyInvite} className="h-8 text-xs">
-            {copied ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-success" />
-                Đã chép
-              </>
-            ) : (
-              <>
-                <Share2 className="h-3.5 w-3.5" />
-                Mời bạn
-              </>
-            )}
-          </Button>
-
-          <Tooltip content="Báo cáo phòng vi phạm">
+          <Tooltip content="Báo cáo phòng">
             <Button
               variant="ghost"
               size="icon"
@@ -656,19 +640,33 @@ export function RoomPage() {
                 })
               }
               aria-label="Báo cáo phòng"
-              className="h-8 w-8 text-text-muted hover:text-danger"
+              className="h-8 w-8 text-white/60 hover:text-danger hover:bg-white/10"
             >
               <Flag className="h-4 w-4" />
             </Button>
           </Tooltip>
 
-          <Tooltip content="Rời khỏi phòng">
+          {zenMode && (
+            <Tooltip content="Thoát Focus Mode (Esc)">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setZenMode(false)}
+                aria-label="Thoát Focus Mode"
+                className="h-8 w-8 text-primary-hover hover:bg-white/10"
+              >
+                <Minimize2 className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+          )}
+
+          <Tooltip content="Rời phòng">
             <Button
               variant="ghost"
               size="icon"
               onClick={handleLeaveRoom}
               aria-label="Rời phòng"
-              className="h-8 w-8 text-text-muted hover:text-danger"
+              className="h-8 w-8 text-white/60 hover:text-danger hover:bg-white/10"
             >
               <LogOut className="h-4 w-4" />
             </Button>
@@ -676,85 +674,59 @@ export function RoomPage() {
         </div>
       </header>
 
-      {/* Center Ambient Visual Stage */}
-      <section
-        className={cn(
-          'relative flex-1 min-h-[220px] overflow-hidden rounded-2xl border border-border-strong bg-gradient-to-br p-6 flex flex-col items-center justify-center text-center shadow-glass',
-          getRoomThemeGradient(activeRoom.themeId),
-        )}
-      >
-        <div className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full bg-primary/20 blur-3xl" />
-
-        <div className="relative z-10 mb-5 flex h-16 items-end gap-1.5" aria-hidden="true">
-          {[0.55, 0.9, 0.45, 1, 0.7, 0.85, 0.5, 0.95, 0.6].map((height, idx) => (
-            <span
-              key={idx}
-              style={{
-                height: `${Math.round(height * 100)}%`,
-                animationDelay: `${idx * 120}ms`,
-              }}
-              className={cn(
-                'w-1.5 rounded-full bg-gradient-to-t from-primary to-accent transition-opacity',
-                isPlayingVisual ? 'animate-eq-bar opacity-90' : 'opacity-30',
-              )}
-            />
-          ))}
-        </div>
-
-        <div className="relative z-10 max-w-lg space-y-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-black/35 border border-border px-3 py-1 text-[11px] text-text-secondary">
-            <Radio className="h-3.5 w-3.5 text-primary-hover" />
-            <span>{isPlayingVisual ? 'Đang phát đồng bộ trực tiếp' : 'Đang tạm dừng'}</span>
+      {/* Transient Socket Error Notice */}
+      {toastError && (
+        <div
+          role="alert"
+          className="mx-auto mt-3 flex max-w-xl items-center justify-between gap-3 rounded-full border border-danger/40 bg-danger/20 backdrop-blur-xl px-4 py-1.5 text-xs text-white"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-3.5 w-3.5 text-danger shrink-0" />
+            <span>{toastError}</span>
           </div>
-          <h2 className="text-lg sm:text-xl font-bold text-text-primary">
-            {currentTrack?.trackTitle ?? 'Thêm link YouTube / SoundCloud vào Hàng chờ để bắt đầu'}
-          </h2>
-          <p className="text-xs text-text-muted">
-            Chủ phòng:{' '}
-            <span className="text-text-secondary font-medium">@{activeRoom.host.username}</span>
-          </p>
+          <button
+            type="button"
+            onClick={() => setToastError(null)}
+            className="text-[11px] text-white/75 hover:text-white cursor-pointer"
+          >
+            Đóng
+          </button>
         </div>
+      )}
 
-        {/* Floating Reactions Overlay */}
+      {/* Centered Immersive Media Stage + Reactions */}
+      <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-8 gap-4">
+        <MediaStage
+          currentTrack={currentTrack}
+          resolvedArtworkUrl={resolvedArtworkUrl}
+          playbackState={playbackState}
+          isHost={activeIsHost}
+          zenMode={zenMode}
+          onToggleZenMode={() => setZenMode((v) => !v)}
+          onHostSync={handleHostSync}
+          onSkip={handleSkipTrack}
+          onResync={handleResync}
+          onTrackError={handleTrackError}
+        />
+
+        {/* Floating Reactions Stream */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           {floatingReactions.map((r) => (
             <span
               key={r.id}
               style={{ left: `${r.leftPct}%` }}
-              className="animate-float-up absolute bottom-12 text-2xl select-none"
+              className="animate-float-up absolute bottom-16 text-2xl select-none"
             >
               {r.emoji}
             </span>
           ))}
         </div>
 
-        <div className="relative z-10 mt-6">
+        {/* Minimalist Reaction Bar */}
+        <div className="relative z-20">
           <ReactionBar onReact={handleReact} />
         </div>
-
-        {activeRoom.isPrivate && activeRoom.inviteCode && (
-          <button
-            type="button"
-            onClick={handleCopyInvite}
-            className="relative z-10 mt-3 inline-flex items-center gap-1.5 rounded-full bg-black/40 border border-border px-3 py-1 font-mono text-[11px] text-accent-hover hover:bg-black/60 cursor-pointer"
-          >
-            <Copy className="h-3 w-3" />
-            Mã mời (Host): {activeRoom.inviteCode}
-          </button>
-        )}
-      </section>
-
-      <PlayerBar
-        currentTrack={currentTrack}
-        playbackState={playbackState}
-        isHost={activeIsHost}
-        onHostSync={handleHostSync}
-        onSkip={handleSkipTrack}
-        onResync={handleResync}
-        onTrackError={handleTrackError}
-      />
-
-      <AmbientMixer />
+      </div>
     </div>
   );
 
@@ -764,8 +736,8 @@ export function RoomPage() {
       onValueChange={(v) => setRightTab(v as 'queue' | 'chat')}
       className="h-full"
     >
-      <div className="border-b border-border p-3">
-        <TabsList className="w-full">
+      <div className="border-b border-white/[0.07] p-3">
+        <TabsList className="w-full bg-white/[0.04] border-white/[0.08]">
           <TabsTrigger value="queue">
             <ListMusic className="h-3.5 w-3.5" />
             Hàng chờ ({queueItems.length})
@@ -804,9 +776,11 @@ export function RoomPage() {
   return (
     <>
       <RoomLayout
+        backdrop={<AmbientBackdrop thumbnailUrl={resolvedArtworkUrl} isPlaying={isPlayingVisual} />}
         mainStage={mainStage}
         collaborationPanel={collaborationPanel}
         zenMode={zenMode}
+        onExitZenMode={() => setZenMode(false)}
         onOpenCreateRoom={() => setCreateOpen(true)}
       />
 
@@ -845,7 +819,7 @@ export function RoomPage() {
               return (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background/50 p-2.5"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar

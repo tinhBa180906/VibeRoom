@@ -5,6 +5,7 @@ import { reportRepository, ReportWithUsers } from '../repositories/report.reposi
 import { roomRepository } from '../repositories/room.repository';
 import { userRepository, UserWithoutPassword } from '../repositories/user.repository';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors';
+import { trackMetadataService } from './trackMetadata.service';
 import {
   CreatePresetInput,
   ListAdminUsersQuery,
@@ -102,13 +103,19 @@ export class AdminService {
   }
 
   async createPreset(adminId: string, input: CreatePresetInput): Promise<PresetTrack> {
+    let thumbnailUrl = input.thumbnailUrl ?? null;
+    if (!thumbnailUrl && process.env.NODE_ENV !== 'test') {
+      const meta = await trackMetadataService.resolveTrackMetadata(input.trackUrl);
+      thumbnailUrl = meta?.thumbnailUrl ?? null;
+    }
+
     return presetRepository.create({
       createdBy: adminId,
       title: input.title,
       genreTag: input.genreTag,
       sourceType: input.sourceType,
       trackUrl: input.trackUrl,
-      thumbnailUrl: input.thumbnailUrl ?? null,
+      thumbnailUrl,
       isActive: input.isActive,
     });
   }

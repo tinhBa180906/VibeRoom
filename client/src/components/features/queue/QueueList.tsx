@@ -226,16 +226,27 @@ export function QueueList({
                 <div
                   key={item.id}
                   className={cn(
-                    'group flex items-start gap-2.5 rounded-lg border p-2.5 transition-colors',
+                    'group flex items-start gap-2.5 rounded-xl border p-2.5 transition-colors',
                     isPlaying
-                      ? 'border-primary/40 bg-primary/10'
-                      : 'border-border bg-background/45 hover:bg-glass',
+                      ? 'border-primary/40 bg-primary/15'
+                      : 'border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.06]',
                   )}
                 >
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-elevated border border-border">
-                    <Music
-                      className={cn('h-4 w-4', isPlaying ? 'text-primary-hover' : 'text-text-muted')}
-                    />
+                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
+                    {item.thumbnailUrl ? (
+                      <img
+                        src={item.thumbnailUrl}
+                        alt={item.trackTitle}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <Music
+                        className={cn(
+                          'h-4 w-4',
+                          isPlaying ? 'text-primary-hover' : 'text-text-muted',
+                        )}
+                      />
+                    )}
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-1">
