@@ -550,51 +550,47 @@ export function RoomPage() {
 
   const mainStage = (
     <div className="relative flex flex-1 flex-col min-h-0">
-      {/* Minimalist Translucent Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-black/20 backdrop-blur-xl px-5 py-2.5">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  connectionStatus === 'connected' ? 'bg-success' : 'bg-accent animate-pulse'
-                }`}
-                title={connectionStatus === 'connected' ? 'Đã kết nối thời gian thực' : 'Đang kết nối...'}
-              />
-              <h1 className="truncate text-sm sm:text-base font-semibold tracking-tight text-white">
-                {activeRoom.title}
-              </h1>
-              <Badge
-                variant="outline"
-                className="hidden sm:inline-flex border-white/12 bg-white/[0.04] text-[10px] text-white/75"
-              >
-                {activeRoom.genreTag}
-              </Badge>
-              {activeRoom.isPrivate ? (
-                <Lock className="h-3.5 w-3.5 text-accent shrink-0" aria-label="Phòng riêng tư" />
-              ) : (
-                <Globe className="h-3.5 w-3.5 text-white/45 shrink-0" aria-label="Phòng công khai" />
-              )}
-            </div>
-            <p className="text-[11px] text-white/45">
-              Host: <span className="text-white/70">@{activeRoom.host.username}</span> •{' '}
-              <span className="font-mono">#{activeRoom.roomCode}</span>
-              {activeRoom.isPrivate && activeRoom.inviteCode && (
-                <button
-                  type="button"
-                  onClick={handleCopyInvite}
-                  className="ml-2 inline-flex items-center gap-1 font-mono text-accent-hover hover:underline cursor-pointer"
-                >
-                  <Copy className="h-2.5 w-2.5" />
-                  {activeRoom.inviteCode}
-                </button>
-              )}
-            </p>
-          </div>
+      {/* Slim Single-Row Transparent Top Bar (~56px) */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.05] bg-transparent px-5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              connectionStatus === 'connected' ? 'bg-success' : 'bg-accent animate-pulse'
+            }`}
+            title={connectionStatus === 'connected' ? 'Đã kết nối thời gian thực' : 'Đang kết nối...'}
+          />
+          <h1 className="truncate text-sm sm:text-base font-semibold tracking-tight text-white">
+            {activeRoom.title}
+          </h1>
+          <Badge
+            variant="outline"
+            className="hidden md:inline-flex border-white/12 bg-white/[0.05] text-[10px] text-white/80 shrink-0"
+          >
+            {activeRoom.genreTag}
+          </Badge>
+          {activeRoom.isPrivate ? (
+            <Lock className="h-3.5 w-3.5 text-accent shrink-0" aria-label="Phòng riêng tư" />
+          ) : (
+            <Globe className="h-3.5 w-3.5 text-white/40 shrink-0" aria-label="Phòng công khai" />
+          )}
+          <span className="hidden xl:inline font-mono text-xs text-white/45 shrink-0">
+            #{activeRoom.roomCode}
+          </span>
+          {activeRoom.isPrivate && activeRoom.inviteCode && (
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-accent-hover hover:bg-white/10 shrink-0 cursor-pointer"
+              title="Sao chép mã mời phòng riêng tư"
+            >
+              <Copy className="h-2.5 w-2.5" />
+              {activeRoom.inviteCode}
+            </button>
+          )}
         </div>
 
         {/* Clean Compact Icon Actions */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <PomodoroWidget
             isHost={activeIsHost}
             state={pomodoroState}

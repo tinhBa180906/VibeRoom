@@ -150,7 +150,7 @@ export function Sidebar({
 
           {onOpenCreateRoom && (
             <Button
-              variant="primary"
+              variant="ghost"
               size={collapsed ? 'icon' : 'md'}
               onClick={() => {
                 if (!isAuthenticated) {
@@ -159,10 +159,13 @@ export function Sidebar({
                 }
                 onOpenCreateRoom();
               }}
-              className={cn('mt-2 w-full', collapsed && 'mx-auto flex')}
+              className={cn(
+                'mt-2 w-full bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] shadow-none',
+                collapsed && 'mx-auto flex',
+              )}
               title="Tạo phòng mới"
             >
-              <Plus className="h-4 w-4 shrink-0" />
+              <Plus className="h-4 w-4 shrink-0 text-primary-hover" />
               {!collapsed && <span>Tạo phòng mới</span>}
             </Button>
           )}

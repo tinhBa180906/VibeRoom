@@ -49,7 +49,7 @@ export function RoomLayout({
             collapsed={sidebarCollapsed}
             onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
             onOpenCreateRoom={onOpenCreateRoom}
-            className="bg-black/30 backdrop-blur-2xl border-white/[0.07]"
+            className="bg-[#0a0b10]/55 backdrop-blur-2xl border-white/[0.06]"
           />
         </div>
       )}
@@ -104,7 +104,7 @@ export function RoomLayout({
       {!zenMode && (
         <aside
           className={cn(
-            'relative z-10 w-full lg:w-[340px] shrink-0 border-l border-white/[0.08] bg-black/30 backdrop-blur-2xl flex-col min-h-0',
+            'relative z-10 w-full lg:w-[340px] shrink-0 border-l border-white/[0.06] bg-[#0a0b10]/55 backdrop-blur-2xl flex-col min-h-0',
             mobileTab === 'collab' ? 'flex flex-1 lg:flex-initial' : 'hidden lg:flex',
           )}
         >

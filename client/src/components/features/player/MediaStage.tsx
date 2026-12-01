@@ -214,19 +214,34 @@ export function MediaStage({
     displayDuration > 0 ? Math.min(100, Math.max(0, (position / displayDuration) * 100)) : 0;
   const showVideoSurface = isYouTube && displayMode === 'video' && Boolean(currentTrack);
 
+  const markArtworkFallback = () => {
+    if (resolvedArtworkUrl && failedMaxResUrl !== resolvedArtworkUrl) {
+      setFailedMaxResUrl(resolvedArtworkUrl);
+    }
+  };
+
   return (
     <div className="group/stage relative mx-auto flex w-full max-w-4xl flex-col gap-3">
-      {/* Main 16:9 Showcase Wrapper with Edge-Bleed Ambient Halo */}
+      {/* Main 16:9 Showcase Wrapper with Vivid Ambilight Edge-Bleed Halo */}
       <div className="relative w-full">
         {safeArtworkUrl && (
           <img
             src={safeArtworkUrl}
             alt=""
             aria-hidden="true"
+            onLoad={(e) => {
+              if (
+                e.currentTarget.naturalWidth <= 120 &&
+                resolvedArtworkUrl?.includes('/maxresdefault.jpg')
+              ) {
+                markArtworkFallback();
+              }
+            }}
+            onError={markArtworkFallback}
             className={cn(
-              'pointer-events-none select-none absolute -inset-5 h-[calc(100%+2.5rem)] w-[calc(100%+2.5rem)] rounded-3xl object-cover',
-              'blur-3xl saturate-150 will-change-transform transition-all duration-1000',
-              isPlaying ? 'opacity-65' : 'opacity-35',
+              'pointer-events-none select-none absolute -inset-10 h-[calc(100%+5rem)] w-[calc(100%+5rem)] rounded-3xl object-cover',
+              'blur-[65px] saturate-[1.9] will-change-transform transition-all duration-1000',
+              isPlaying ? 'opacity-85' : 'opacity-55',
             )}
           />
         )}
@@ -329,15 +344,19 @@ export function MediaStage({
                   src={safeArtworkUrl}
                   alt=""
                   aria-hidden="true"
-                  onError={() => {
-                    if (resolvedArtworkUrl && failedMaxResUrl !== resolvedArtworkUrl) {
-                      setFailedMaxResUrl(resolvedArtworkUrl);
+                  onLoad={(e) => {
+                    if (
+                      e.currentTarget.naturalWidth <= 120 &&
+                      resolvedArtworkUrl?.includes('/maxresdefault.jpg')
+                    ) {
+                      markArtworkFallback();
                     }
                   }}
-                  className="pointer-events-none select-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-35 saturate-125"
+                  onError={markArtworkFallback}
+                  className="pointer-events-none select-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-45 saturate-150"
                 />
               )}
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/35" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/30" />
 
               {currentTrack ? (
                 <div className="relative z-10 flex flex-col items-center gap-4 max-w-lg">
@@ -352,11 +371,15 @@ export function MediaStage({
                       <img
                         src={safeArtworkUrl}
                         alt={currentTrack.trackTitle}
-                        onError={() => {
-                          if (resolvedArtworkUrl && failedMaxResUrl !== resolvedArtworkUrl) {
-                            setFailedMaxResUrl(resolvedArtworkUrl);
+                        onLoad={(e) => {
+                          if (
+                            e.currentTarget.naturalWidth <= 120 &&
+                            resolvedArtworkUrl?.includes('/maxresdefault.jpg')
+                          ) {
+                            markArtworkFallback();
                           }
                         }}
+                        onError={markArtworkFallback}
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -414,38 +437,6 @@ export function MediaStage({
             </div>
           )}
 
-          {/* Top-Right Video / Artwork Mode Switcher (YouTube only) */}
-          {currentTrack && isYouTube && (
-            <div className="absolute right-3.5 top-3.5 z-20 inline-flex items-center rounded-full bg-black/55 backdrop-blur-md p-0.5 ring-1 ring-white/15">
-              <button
-                type="button"
-                onClick={() => setDisplayMode('artwork')}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
-                  displayMode === 'artwork'
-                    ? 'bg-white/15 text-white'
-                    : 'text-white/60 hover:text-white',
-                )}
-              >
-                <ImageIcon className="h-3 w-3" />
-                Ảnh bìa
-              </button>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('video')}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
-                  displayMode === 'video'
-                    ? 'bg-white/15 text-white'
-                    : 'text-white/60 hover:text-white',
-                )}
-              >
-                <Video className="h-3 w-3" />
-                Video
-              </button>
-            </div>
-          )}
-
           {/* Browser Autoplay Policy Unlock Overlay */}
           {showAutoplayBanner && (
             <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
@@ -462,10 +453,10 @@ export function MediaStage({
         </div>
       </div>
 
-      {/* Clean Floating Glass Control Dock */}
+      {/* Clean Floating Glass Control Bar */}
       <div
         className={cn(
-          'relative z-20 rounded-2xl bg-black/40 backdrop-blur-2xl ring-1 ring-white/[0.09] px-4 py-3 shadow-2xl transition-opacity duration-300',
+          'relative z-20 rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/[0.08] px-4 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.35)] transition-opacity duration-300',
           zenMode && 'opacity-70 hover:opacity-100 focus-within:opacity-100',
         )}
       >
@@ -589,7 +580,7 @@ export function MediaStage({
                 onClick={() => saveMutation.mutate()}
                 aria-label="Lưu bài hát"
                 className={cn(
-                  'h-8 w-8 hover:bg-white/10',
+                  'h-8 w-8 rounded-full hover:bg-white/10',
                   isTrackSaved ? 'text-accent' : 'text-white/70 hover:text-white',
                 )}
               >
@@ -600,6 +591,38 @@ export function MediaStage({
                 )}
               </Button>
             </Tooltip>
+
+            {/* Video / Artwork Toggle (YouTube only — cleanly inside bottom bar) */}
+            {currentTrack && isYouTube && (
+              <Tooltip
+                content={
+                  displayMode === 'video' ? 'Chuyển sang chế độ Ảnh bìa' : 'Chuyển sang chế độ Video'
+                }
+              >
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() =>
+                    setDisplayMode((m) => (m === 'video' ? 'artwork' : 'video'))
+                  }
+                  aria-label={
+                    displayMode === 'video' ? 'Chuyển sang Ảnh bìa' : 'Chuyển sang Video'
+                  }
+                  className={cn(
+                    'h-8 w-8 rounded-full hover:bg-white/10',
+                    displayMode === 'video'
+                      ? 'bg-white/15 text-white'
+                      : 'text-white/70 hover:text-white',
+                  )}
+                >
+                  {displayMode === 'video' ? (
+                    <ImageIcon className="h-4 w-4" />
+                  ) : (
+                    <Video className="h-4 w-4" />
+                  )}
+                </Button>
+              </Tooltip>
+            )}
 
             {/* Ambient Mixer Popover Trigger */}
             <div className="relative">

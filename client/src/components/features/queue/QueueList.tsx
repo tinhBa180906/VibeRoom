@@ -29,10 +29,36 @@ export interface QueueListProps {
   onReorderTracks: (orderedItemIds: string[]) => void;
 }
 
-function formatDuration(sec: number): string {
+function formatDuration(sec: number): string | null {
+  if (!Number.isFinite(sec) || sec <= 0 || sec === 180) return null;
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function resolveQueueThumbUrl(item: RealtimeQueueItem, useHqFallback: boolean): string | null {
+  let base = item.thumbnailUrl ?? null;
+  if (!base && item.sourceType !== 'SOUNDCLOUD') {
+    try {
+      const parsed = new URL(item.trackUrl);
+      const host = parsed.hostname.toLowerCase();
+      let videoId: string | null = null;
+      if (host === 'youtu.be') {
+        videoId = parsed.pathname.split('/').filter(Boolean)[0] ?? null;
+      } else if (host.includes('youtube.com')) {
+        videoId = parsed.searchParams.get('v');
+      }
+      if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        base = `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
+      }
+    } catch {
+      // Ignore invalid URL
+    }
+  }
+  if (base && useHqFallback && base.includes('/maxresdefault.jpg')) {
+    return base.replace('/maxresdefault.jpg', '/hqdefault.jpg');
+  }
+  return base;
 }
 
 export function QueueList({
@@ -48,6 +74,16 @@ export function QueueList({
   const [trackUrl, setTrackUrl] = useState('');
   const [view, setView] = useState<'queue' | 'presets'>('queue');
   const [presetGenre, setPresetGenre] = useState<string>('Tất cả');
+  const [failedThumbIds, setFailedThumbIds] = useState<Set<string>>(() => new Set());
+
+  const markThumbFallback = (id: string) => {
+    setFailedThumbIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
 
   const { data: presets = [], isLoading: presetsLoading } = useQuery({
     queryKey: ['presets', presetGenre],
@@ -222,6 +258,9 @@ export function QueueList({
               );
               const waitingIndex = waitingItems.findIndex((w) => w.id === item.id);
 
+              const thumbUrl = resolveQueueThumbUrl(item, failedThumbIds.has(item.id));
+              const formattedDur = formatDuration(item.durationSec);
+
               return (
                 <div
                   key={item.id}
@@ -233,10 +272,19 @@ export function QueueList({
                   )}
                 >
                   <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
-                    {item.thumbnailUrl ? (
+                    {thumbUrl ? (
                       <img
-                        src={item.thumbnailUrl}
+                        src={thumbUrl}
                         alt={item.trackTitle}
+                        onLoad={(e) => {
+                          if (
+                            e.currentTarget.naturalWidth <= 120 &&
+                            thumbUrl.includes('/maxresdefault.jpg')
+                          ) {
+                            markThumbFallback(item.id);
+                          }
+                        }}
+                        onError={() => markThumbFallback(item.id)}
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -265,8 +313,12 @@ export function QueueList({
                     </p>
                     <div className="flex items-center gap-2 text-[11px] text-text-muted">
                       <span className="truncate">Bởi @{item.user?.username ?? 'member'}</span>
-                      <span>•</span>
-                      <span className="font-mono">{formatDuration(item.durationSec)}</span>
+                      {formattedDur && (
+                        <>
+                          <span>•</span>
+                          <span className="font-mono">{formattedDur}</span>
+                        </>
+                      )}
                     </div>
                   </div>
 
