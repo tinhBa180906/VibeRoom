@@ -32,7 +32,7 @@ import { AmbientBackdrop } from '@/components/features/player/AmbientBackdrop';
 import { DeskCompanionWidget } from '@/components/features/player/DeskCompanionWidget';
 import { MediaStage } from '@/components/features/player/MediaStage';
 import { PomodoroWidget } from '@/components/features/pomodoro/PomodoroWidget';
-import { QueueList } from '@/components/features/queue/QueueList';
+import { AddTrackMeta, QueueList } from '@/components/features/queue/QueueList';
 import { ActivityIconGlyph } from '@/components/features/room/ActivityIconGlyph';
 import { CreateRoomModal } from '@/components/features/room/CreateRoomModal';
 import { ReportModal } from '@/components/features/room/ReportModal';
@@ -508,11 +508,17 @@ export function RoomPage() {
     });
   };
 
-  const handleAddTrack = (trackUrl: string) => {
+  const handleAddTrack = (trackUrl: string, meta?: AddTrackMeta) => {
     setQueueError(null);
     socketRef.current?.emit(
       'queue:add',
-      { roomId: activeRoom.id, trackUrl },
+      {
+        roomId: activeRoom.id,
+        trackUrl,
+        ...(meta?.trackTitle ? { trackTitle: meta.trackTitle } : {}),
+        ...(meta?.thumbnailUrl !== undefined ? { thumbnailUrl: meta.thumbnailUrl } : {}),
+        ...(meta?.durationSec && meta.durationSec > 0 ? { durationSec: meta.durationSec } : {}),
+      },
       (ack: SocketAckResponse) => {
         if (!ack?.ok && ack?.error) {
           setQueueError(ack.error.message);
@@ -629,12 +635,18 @@ export function RoomPage() {
       {/* Slim Single-Row Transparent Top Bar (~56px) */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.05] bg-transparent px-5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className={`h-2 w-2 shrink-0 rounded-full ${
-              connectionStatus === 'connected' ? 'bg-success' : 'bg-accent animate-pulse'
-            }`}
-            title={connectionStatus === 'connected' ? 'Đã kết nối thời gian thực' : 'Đang kết nối...'}
-          />
+          <Tooltip
+            side="bottom"
+            content={
+              connectionStatus === 'connected' ? 'Đã kết nối thời gian thực' : 'Đang kết nối...'
+            }
+          >
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                connectionStatus === 'connected' ? 'bg-success' : 'bg-accent animate-pulse'
+              }`}
+            />
+          </Tooltip>
           <h1 className="truncate text-sm sm:text-base font-semibold tracking-tight text-white">
             {activeRoom.title}
           </h1>
@@ -653,15 +665,16 @@ export function RoomPage() {
             #{activeRoom.roomCode}
           </span>
           {activeRoom.isPrivate && activeRoom.inviteCode && (
-            <button
-              type="button"
-              onClick={handleCopyInvite}
-              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-accent-hover hover:bg-white/10 shrink-0 cursor-pointer"
-              title="Sao chép mã mời phòng riêng tư"
-            >
-              <Copy className="h-2.5 w-2.5" />
-              {activeRoom.inviteCode}
-            </button>
+            <Tooltip side="bottom" content="Sao chép mã mời phòng riêng tư">
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-accent-hover hover:bg-white/10 shrink-0 cursor-pointer"
+              >
+                <Copy className="h-2.5 w-2.5" />
+                {activeRoom.inviteCode}
+              </button>
+            </Tooltip>
           )}
         </div>
 
@@ -674,6 +687,7 @@ export function RoomPage() {
           />
 
           <Tooltip
+            side="bottom"
             content={
               myPresence?.activity
                 ? `${myPresence.activity}${mySeatZone ? ` · ${mySeatZone}` : ''}`
@@ -711,7 +725,7 @@ export function RoomPage() {
             </button>
           </Tooltip>
 
-          <Tooltip content="Thành viên & kiểm duyệt">
+          <Tooltip side="bottom" content="Thành viên & kiểm duyệt">
             <button
               type="button"
               onClick={() => setMembersOpen(true)}
@@ -722,7 +736,10 @@ export function RoomPage() {
             </button>
           </Tooltip>
 
-          <Tooltip content={copied ? 'Đã sao chép link phòng!' : 'Sao chép link mời bạn bè'}>
+          <Tooltip
+            side="bottom"
+            content={copied ? 'Đã sao chép link phòng!' : 'Sao chép link mời bạn bè'}
+          >
             <Button
               variant="ghost"
               size="icon"
@@ -738,7 +755,7 @@ export function RoomPage() {
             </Button>
           </Tooltip>
 
-          <Tooltip content="Báo cáo phòng">
+          <Tooltip side="bottom" content="Báo cáo phòng">
             <Button
               variant="ghost"
               size="icon"
@@ -757,7 +774,7 @@ export function RoomPage() {
           </Tooltip>
 
           {zenMode && (
-            <Tooltip content="Thoát Focus Mode (Esc)">
+            <Tooltip side="bottom" align="end" content="Thoát Focus Mode (Esc)">
               <Button
                 variant="ghost"
                 size="icon"
@@ -770,7 +787,7 @@ export function RoomPage() {
             </Tooltip>
           )}
 
-          <Tooltip content="Rời phòng">
+          <Tooltip side="bottom" align="end" content="Rời phòng">
             <Button
               variant="ghost"
               size="icon"

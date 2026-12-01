@@ -52,12 +52,15 @@ export function PomodoroWidget({ isHost, state, onControl }: PomodoroWidgetProps
         {mins}:{secs}
       </span>
 
-      <Tooltip content={isHost ? `Đổi chế độ sang ${nextMode === '50_10' ? '50/10' : '25/5'}` : hostTip}>
+      <Tooltip
+        side="bottom"
+        content={isHost ? `Đổi chế độ sang ${nextMode === '50_10' ? '50/10' : '25/5'}` : hostTip}
+      >
         <button
           type="button"
           disabled={!isHost}
           onClick={() => onControl('RESET', nextMode)}
-          className="rounded px-1.5 py-0.5 font-mono text-[10px] text-text-muted hover:bg-glass-hover hover:text-text-primary disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+          className="rounded px-1.5 py-0.5 font-mono text-[10px] text-text-muted hover:bg-glass-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-50 cursor-pointer"
         >
           {state.mode === '50_10' ? '50/10' : '25/5'}
         </button>
@@ -65,6 +68,7 @@ export function PomodoroWidget({ isHost, state, onControl }: PomodoroWidgetProps
 
       <div className="flex items-center gap-1 border-l border-border pl-1.5">
         <Tooltip
+          side="bottom"
           content={
             isHost
               ? state.status === 'RUNNING'
@@ -91,7 +95,7 @@ export function PomodoroWidget({ isHost, state, onControl }: PomodoroWidgetProps
           </Button>
         </Tooltip>
 
-        <Tooltip content={isHost ? 'Đặt lại đồng hồ' : hostTip}>
+        <Tooltip side="bottom" content={isHost ? 'Đặt lại đồng hồ' : hostTip}>
           <Button
             variant="ghost"
             size="icon"

@@ -1,6 +1,12 @@
 import { queueRepository } from '../../repositories/queue.repository';
 import { roomRepository } from '../../repositories/room.repository';
-import { detectTrackSource, trackMetadataService } from '../../services/trackMetadata.service';
+import {
+  buildYouTubeMaxResThumbnail,
+  detectTrackSource,
+  extractYouTubeVideoId,
+  trackMetadataService,
+  upgradeSoundCloudArtwork,
+} from '../../services/trackMetadata.service';
 import {
   AppServer,
   AppSocket,
@@ -9,6 +15,7 @@ import {
   queueRemoveSchema,
   queueReorderSchema,
   queueUpvoteSchema,
+  sanitizeChatContent,
   SocketAck,
 } from '../types';
 
@@ -24,7 +31,13 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
         return;
       }
 
-      const { roomId, trackUrl } = parsed.data;
+      const {
+        roomId,
+        trackUrl,
+        trackTitle: providedTitle,
+        thumbnailUrl: providedThumb,
+        durationSec: providedDuration,
+      } = parsed.data;
       const sourceType = detectTrackSource(trackUrl);
       if (!sourceType) {
         emitSocketError(
@@ -54,19 +67,51 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
         return;
       }
 
-      const [resolved, orderIndex] = await Promise.all([
-        trackMetadataService.resolveTrackMetadata(trackUrl),
-        queueRepository.getNextOrderIndex(roomId),
-      ]);
+      const sanitizedProvidedTitle = providedTitle
+        ? sanitizeChatContent(providedTitle).slice(0, 200)
+        : '';
+
+      let finalSource = sourceType;
+      let finalUrl = trackUrl;
+      let finalTitle =
+        sanitizedProvidedTitle ||
+        (sourceType === 'YOUTUBE' ? 'YouTube Track' : 'SoundCloud Track');
+      let finalThumb: string | null = providedThumb ?? null;
+      let finalDuration = providedDuration ?? 180;
+      let orderIndex: number;
+
+      if (sanitizedProvidedTitle.length > 0) {
+        // Fast path for 1-click search addition: skip redundant external oEmbed lookup
+        orderIndex = await queueRepository.getNextOrderIndex(roomId);
+        if (!finalThumb && sourceType === 'YOUTUBE') {
+          const ytId = extractYouTubeVideoId(trackUrl);
+          if (ytId) finalThumb = buildYouTubeMaxResThumbnail(ytId);
+        } else if (finalThumb && sourceType === 'SOUNDCLOUD') {
+          finalThumb = upgradeSoundCloudArtwork(finalThumb);
+        }
+      } else {
+        const [resolved, nextIdx] = await Promise.all([
+          trackMetadataService.resolveTrackMetadata(trackUrl),
+          queueRepository.getNextOrderIndex(roomId),
+        ]);
+        orderIndex = nextIdx;
+        if (resolved) {
+          finalSource = resolved.sourceType;
+          finalUrl = resolved.canonicalUrl;
+          finalTitle = resolved.title;
+          finalThumb = resolved.thumbnailUrl;
+          finalDuration = resolved.durationSec;
+        }
+      }
 
       const added = await queueRepository.addItem({
         roomId,
         addedBy: userId,
-        sourceType: resolved?.sourceType ?? sourceType,
-        trackUrl: resolved?.canonicalUrl ?? trackUrl,
-        trackTitle: resolved?.title ?? (sourceType === 'YOUTUBE' ? 'YouTube Track' : 'SoundCloud Track'),
-        thumbnailUrl: resolved?.thumbnailUrl ?? null,
-        durationSec: resolved?.durationSec ?? 180,
+        sourceType: finalSource,
+        trackUrl: finalUrl,
+        trackTitle: finalTitle,
+        thumbnailUrl: finalThumb,
+        durationSec: finalDuration,
         status: 'WAITING',
         orderIndex,
       });

@@ -109,6 +109,9 @@ export const playerErrorSchema = z.object({
 export const queueAddSchema = z.object({
   roomId: z.string().uuid(),
   trackUrl: z.string().trim().url('Đường dẫn bài hát không hợp lệ').max(2048),
+  trackTitle: z.string().trim().min(1).max(200).optional(),
+  thumbnailUrl: z.string().trim().url().max(2048).nullable().optional(),
+  durationSec: z.number().int().min(1).max(10800).optional(),
 });
 
 export const queueUpvoteSchema = z.object({

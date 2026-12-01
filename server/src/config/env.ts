@@ -39,6 +39,7 @@ const envSchema = z.object({
   CLIENT_URL: z.string().default('http://localhost:5173'),
   ALLOWED_ORIGINS: clientOriginsSchema,
   GOOGLE_CLIENT_ID: z.string().optional(),
+  SOUNDCLOUD_CLIENT_ID: z.string().trim().optional(),
   REDIS_URL: z.string().optional(),
   HOST_DISCONNECT_GRACE_MS: z.coerce.number().int().positive().default(30_000),
   EMPTY_ROOM_CLOSE_MS: z.coerce.number().int().positive().default(300_000),

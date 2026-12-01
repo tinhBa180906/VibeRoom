@@ -14,6 +14,7 @@ import presetRoutes from './routes/preset.routes';
 import reportRoutes from './routes/report.routes';
 import roomRoutes from './routes/room.routes';
 import savedTrackRoutes from './routes/savedTrack.routes';
+import trackSearchRoutes from './routes/trackSearch.routes';
 import userRoutes from './routes/user.routes';
 
 const app = express();
@@ -65,6 +66,7 @@ app.use('/api/saved-tracks', savedTrackRoutes);
 app.use('/api/friends', friendRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/presets', presetRoutes);
+app.use('/api/tracks', trackSearchRoutes);
 app.use('/api/lyrics', lyricsRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/admin', adminRoutes);

@@ -15,6 +15,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { ActivityIconGlyph } from '@/components/features/room/ActivityIconGlyph';
+import { Tooltip } from '@/components/ui';
 import { usePlayerClockStore, useSyncedLyrics } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
 import { ReactionType } from '@/services/socket';
@@ -338,35 +339,42 @@ export function DeskCompanionWidget({
           <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.06] px-2.5 py-1 backdrop-blur-md">
             {pomodoroLabel && (
               <>
-                <span
-                  title={pomodoroState.phase === 'FOCUS' ? 'Phiên Focus đang chạy' : 'Giờ nghỉ ngắn'}
-                  className="inline-flex items-center gap-1 font-mono tabular-nums text-[10px] font-medium text-white/90"
+                <Tooltip
+                  side="bottom"
+                  content={
+                    pomodoroState.phase === 'FOCUS' ? 'Phiên Focus đang chạy' : 'Giờ nghỉ ngắn'
+                  }
                 >
-                  <Timer className="h-2.5 w-2.5 text-white/70" />
-                  {pomodoroLabel}
-                </span>
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[10px] font-medium text-white/90">
+                    <Timer className="h-2.5 w-2.5 text-white/70" />
+                    {pomodoroLabel}
+                  </span>
+                </Tooltip>
                 <span aria-hidden="true" className="h-2.5 w-px bg-white/15" />
               </>
             )}
 
-            <span
-              title={`${participantCount} thành viên đang trong phòng`}
-              className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px] font-medium text-white/85"
+            <Tooltip
+              side="bottom"
+              content={`${participantCount} thành viên đang trong phòng`}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-              {participantCount}
-            </span>
+              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px] font-medium text-white/85">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                {participantCount}
+              </span>
+            </Tooltip>
           </div>
 
-          <button
-            type="button"
-            onClick={onFocusMainTab}
-            title="Quay lại tab VibeRoom chính"
-            aria-label="Quay lại tab chính"
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.06] text-white/75 transition-colors hover:bg-white/[0.14] hover:text-white cursor-pointer"
-          >
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
+          <Tooltip side="bottom" align="end" content="Quay lại tab VibeRoom chính">
+            <button
+              type="button"
+              onClick={onFocusMainTab}
+              aria-label="Quay lại tab chính"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.06] text-white/75 transition-colors hover:bg-white/[0.14] hover:text-white cursor-pointer"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -481,40 +489,53 @@ export function DeskCompanionWidget({
       <div className="relative z-10 flex items-center justify-between gap-2 pt-0.5">
         {/* Left: Mini Luminous Orb Play/Pause & Frosted Skip */}
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!isHost || !currentTrack}
-            onClick={onTogglePlay}
-            title={
+          <Tooltip
+            side="top"
+            align="start"
+            content={
               isHost
                 ? isPlaying
                   ? 'Tạm dừng'
                   : 'Phát nhạc'
                 : 'Chỉ Chủ phòng mới điều khiển nhạc'
             }
-            aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
-            className={cn(
-              'flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-950 shadow-[0_0_18px_rgba(255,255,255,0.32)] transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100',
-              isPlaying && 'ring-2 ring-white/20',
-            )}
           >
-            {isPlaying ? (
-              <Pause className="h-3.5 w-3.5 fill-zinc-950" />
-            ) : (
-              <Play className="h-3.5 w-3.5 fill-zinc-950 ml-0.5" />
-            )}
-          </button>
+            <span>
+              <button
+                type="button"
+                disabled={!isHost || !currentTrack}
+                onClick={onTogglePlay}
+                aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
+                className={cn(
+                  'flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-950 shadow-[0_0_18px_rgba(255,255,255,0.32)] transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100',
+                  isPlaying && 'ring-2 ring-white/20',
+                )}
+              >
+                {isPlaying ? (
+                  <Pause className="h-3.5 w-3.5 fill-zinc-950" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 fill-zinc-950 ml-0.5" />
+                )}
+              </button>
+            </span>
+          </Tooltip>
 
-          <button
-            type="button"
-            disabled={!isHost || !currentTrack}
-            onClick={onSkip}
-            title={isHost ? 'Chuyển bài tiếp theo' : 'Chỉ Chủ phòng mới chuyển bài'}
-            aria-label="Bài tiếp theo"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.06] text-white/80 transition-all duration-200 hover:bg-white/[0.14] hover:text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+          <Tooltip
+            side="top"
+            content={isHost ? 'Chuyển bài tiếp theo' : 'Chỉ Chủ phòng mới chuyển bài'}
           >
-            <SkipForward className="h-3.5 w-3.5" />
-          </button>
+            <span>
+              <button
+                type="button"
+                disabled={!isHost || !currentTrack}
+                onClick={onSkip}
+                aria-label="Bài tiếp theo"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.06] text-white/80 transition-all duration-200 hover:bg-white/[0.14] hover:text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          </Tooltip>
         </div>
 
         {/* Right: Monochrome Lucide Quick-Preset Dock + Tactile Glass Heart */}
@@ -523,50 +544,55 @@ export function DeskCompanionWidget({
             {ACTIVITY_DOCK_PRESETS.map(({ label, icon, Icon }) => {
               const isExactPreset = myActivity === label;
               return (
-                <button
+                <Tooltip
                   key={label}
-                  type="button"
-                  onClick={() =>
-                    isExactPreset ? onUpdateActivity(null, null) : onUpdateActivity(label, icon)
-                  }
-                  title={isExactPreset ? `Tắt trạng thái: ${label}` : label}
-                  aria-label={label}
-                  className={cn(
-                    'relative flex h-6 w-6 items-center justify-center rounded-full transition-all duration-200 cursor-pointer',
-                    isExactPreset
-                      ? 'bg-white/[0.16] text-white'
-                      : 'text-white/55 hover:bg-white/[0.08] hover:text-white',
-                  )}
+                  side="top"
+                  content={isExactPreset ? `Tắt trạng thái: ${label}` : label}
                 >
-                  <Icon className="h-3.5 w-3.5 stroke-[1.75]" />
-                  {isExactPreset && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[3px] w-[3px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_6px_white]"
-                    />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      isExactPreset ? onUpdateActivity(null, null) : onUpdateActivity(label, icon)
+                    }
+                    aria-label={label}
+                    className={cn(
+                      'relative flex h-6 w-6 items-center justify-center rounded-full transition-all duration-200 cursor-pointer',
+                      isExactPreset
+                        ? 'bg-white/[0.16] text-white'
+                        : 'text-white/55 hover:bg-white/[0.08] hover:text-white',
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 stroke-[1.75]" />
+                    {isExactPreset && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[3px] w-[3px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_6px_white]"
+                      />
+                    )}
+                  </button>
+                </Tooltip>
               );
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={handleQuickHeart}
-            title="Thả tim vào phòng nghe"
-            aria-label="Thả tim vào phòng"
-            className={cn(
-              'flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.09] bg-white/[0.05] text-white/75 transition-all duration-200 hover:bg-white/[0.14] hover:text-rose-300 active:scale-90 cursor-pointer',
-              heartPulse && 'scale-110 border-rose-300/40 bg-rose-500/20 text-rose-300',
-            )}
-          >
-            <Heart
+          <Tooltip side="top" align="end" content="Thả tim vào phòng nghe">
+            <button
+              type="button"
+              onClick={handleQuickHeart}
+              aria-label="Thả tim vào phòng"
               className={cn(
-                'h-3.5 w-3.5 transition-transform duration-200',
-                heartPulse && 'fill-rose-300 scale-110',
+                'flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.09] bg-white/[0.05] text-white/75 transition-all duration-200 hover:bg-white/[0.14] hover:text-rose-300 active:scale-90 cursor-pointer',
+                heartPulse && 'scale-110 border-rose-300/40 bg-rose-500/20 text-rose-300',
               )}
-            />
-          </button>
+            >
+              <Heart
+                className={cn(
+                  'h-3.5 w-3.5 transition-transform duration-200',
+                  heartPulse && 'fill-rose-300 scale-110',
+                )}
+              />
+            </button>
+          </Tooltip>
         </div>
       </div>
     </div>
