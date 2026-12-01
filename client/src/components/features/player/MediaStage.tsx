@@ -22,7 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AmbientMixer } from '@/components/features/ambient/AmbientMixer';
-import { Badge, Button, Slider, Tooltip } from '@/components/ui';
+import { Badge, Tooltip } from '@/components/ui';
 import { usePlayerClockStore } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
 import { getApiErrorCode } from '@/services/api';
@@ -30,6 +30,7 @@ import { savedTrackService } from '@/services/savedTrack.service';
 import { PlaybackState, RealtimeQueueItem } from '@/stores/roomStore';
 import { FocusLyricsPanel } from './FocusLyricsPanel';
 import { SoundCloudAudioBridge, SoundCloudBridgeHandle } from './SoundCloudAudioBridge';
+import { WaveformScrubber } from './WaveformScrubber';
 
 export interface MediaStageProps {
   currentTrack: RealtimeQueueItem | null;
@@ -53,11 +54,46 @@ const SYNC_DRIFT_THRESHOLD_SEC = 1.5;
 const AUTO_SEEK_COOLDOWN_MS = 2000;
 const UNVEIL_AFTER_PLAY_MS = 420;
 
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+interface ConsoleUtilityButtonProps {
+  active?: boolean;
+  disabled?: boolean;
+  ariaLabel: string;
+  onClick: () => void;
+  className?: string;
+  children: React.ReactNode;
+}
+
+function ConsoleUtilityButton({
+  active = false,
+  disabled = false,
+  ariaLabel,
+  onClick,
+  className,
+  children,
+}: ConsoleUtilityButtonProps) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={ariaLabel}
+      className={cn(
+        'relative flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed',
+        active
+          ? 'bg-white/15 text-white'
+          : 'text-white/60 hover:bg-white/[0.08] hover:text-white',
+        className,
+      )}
+    >
+      {children}
+      {active && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-white shadow-[0_0_6px_white]"
+        />
+      )}
+    </button>
+  );
 }
 
 export function MediaStage({
@@ -137,7 +173,6 @@ export function MediaStage({
       return () => clearTimeout(resetTimer);
     }
 
-    // Fallback unveil timer (~750ms) in case player is already playing before video tab opens
     veilTimerRef.current = setTimeout(() => {
       setUnveiledTrackId(currentTrackId);
     }, 750);
@@ -245,7 +280,9 @@ export function MediaStage({
     if (!isHost || !currentTrack) return;
     positionRef.current = nextSec;
     setPosition(nextSec);
-    usePlayerClockStore.getState().setProgress(nextSec, duration > 0 ? duration : currentTrack.durationSec);
+    usePlayerClockStore
+      .getState()
+      .setProgress(nextSec, duration > 0 ? duration : currentTrack.durationSec);
     if (isSoundCloud) {
       scBridgeRef.current?.seekTo(nextSec);
     } else if (ytPlayerRef.current) {
@@ -275,12 +312,11 @@ export function MediaStage({
   const controlDisabledTip = 'Chỉ Chủ phòng mới có quyền điều khiển';
   const showAutoplayBanner = !isHost && !audioUnlocked && isPlaying;
   const displayDuration = duration > 0 ? duration : (currentTrack?.durationSec ?? 0);
-  const progressPct =
-    displayDuration > 0 ? Math.min(100, Math.max(0, (position / displayDuration) * 100)) : 0;
   const showVideoSurface = isYouTube && displayMode === 'video' && Boolean(currentTrack);
   const showCleanPauseVeil =
     showVideoSurface && (!effectivePlaying || unveiledTrackId !== currentTrackId);
   const showTwoColumnFocusLyrics = zenMode && lyricsOpen;
+  const sourceDisplayLabel = isSoundCloud ? 'SoundCloud' : 'YouTube';
 
   const markArtworkFallback = () => {
     if (resolvedArtworkUrl && failedMaxResUrl !== resolvedArtworkUrl) {
@@ -297,8 +333,8 @@ export function MediaStage({
           : 'mx-auto max-w-4xl',
       )}
     >
-      {/* Left Column: Clean 16:9 Stage + Floating Control Bar */}
-      <div className="group/stage relative flex w-full min-w-0 flex-col gap-3">
+      {/* Left Column: Clean 16:9 Stage + Luminous Waveform Console */}
+      <div className="group/stage relative flex w-full min-w-0 flex-col gap-3.5">
         {/* Main 16:9 Showcase Wrapper with Vivid Ambilight Edge-Bleed Halo */}
         <div className="relative w-full">
           {safeArtworkUrl && (
@@ -618,9 +654,9 @@ export function MediaStage({
                 <button
                   type="button"
                   onClick={handleUnlockAudio}
-                  className="inline-flex items-center gap-2.5 rounded-full bg-white px-5 py-2.5 text-xs font-semibold text-slate-950 shadow-2xl transition-transform hover:scale-105 cursor-pointer"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-white px-5 py-2.5 text-xs font-semibold text-zinc-950 shadow-2xl transition-transform hover:scale-105 cursor-pointer"
                 >
-                  <Headphones className="h-4 w-4 text-primary" />
+                  <Headphones className="h-4 w-4 text-zinc-900" />
                   Nhấn để bắt đầu nghe &amp; đồng bộ với phòng
                 </button>
               </div>
@@ -628,119 +664,168 @@ export function MediaStage({
           </div>
         </div>
 
-        {/* Clean Floating Glass Control Bar */}
+        {/* Luminous Waveform Console (Refractive Monochrome Glass Dock) */}
         <div
           className={cn(
-            'relative z-20 rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/[0.08] px-4 py-2.5 shadow-[0_12px_40px_rgba(0,0,0,0.35)] transition-opacity duration-300',
-            zenMode && 'opacity-75 hover:opacity-100 focus-within:opacity-100',
+            'relative z-20 rounded-[22px] bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/25 backdrop-blur-2xl border border-white/[0.12] px-4 py-3 sm:px-5 sm:py-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] transition-opacity duration-300 space-y-2.5',
+            zenMode && 'opacity-80 hover:opacity-100 focus-within:opacity-100',
           )}
         >
-          {/* Sleek Minimalist White Progress Bar */}
-          <div className="mb-2.5 flex items-center gap-3">
-            <span className="w-10 text-right font-mono text-[11px] text-white/55">
-              {formatTime(position)}
-            </span>
+          {/* Top Strip: Interactive 68-Bar Waveform Scrubber */}
+          <WaveformScrubber
+            seed={currentTrack ? `${currentTrack.trackUrl}::${currentTrack.trackTitle}` : ''}
+            currentTime={position}
+            duration={displayDuration}
+            isPlaying={effectivePlaying}
+            canSeek={isHost && Boolean(currentTrack)}
+            onSeek={handleSeek}
+          />
 
-            <Tooltip content={isHost ? 'Tua thời gian phát' : controlDisabledTip} className="flex-1">
+          {/* Bottom 3-Zone Boutique Audio Console */}
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 pt-0.5">
+            {/* Zone 1 (Left): Mini Vinyl Disc + Live Sync Identity */}
+            <div className="flex items-center gap-2.5 min-w-0">
               <div
-                className={cn(
-                  'group/seek relative flex h-4 w-full items-center select-none',
-                  (!isHost || !currentTrack) && 'opacity-60 cursor-not-allowed',
-                )}
+                style={{ animationPlayState: effectivePlaying ? 'running' : 'paused' }}
+                className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-zinc-900 ring-1 ring-white/25 shadow-[0_4px_14px_rgba(0,0,0,0.5)] animate-vinyl-spin"
               >
-                <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full rounded-full bg-white/90 transition-all duration-100"
-                    style={{ width: `${progressPct}%` }}
+                {safeArtworkUrl ? (
+                  <img
+                    src={safeArtworkUrl}
+                    alt=""
+                    aria-hidden="true"
+                    onLoad={(e) => {
+                      if (
+                        e.currentTarget.naturalWidth <= 120 &&
+                        resolvedArtworkUrl?.includes('/maxresdefault.jpg')
+                      ) {
+                        markArtworkFallback();
+                      }
+                    }}
+                    onError={markArtworkFallback}
+                    className="h-full w-full object-cover"
                   />
-                </div>
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-white/10 to-black/60">
+                    <Disc3 className="h-4 w-4 text-white/55" />
+                  </div>
+                )}
+                {/* Subtle Vinyl Groove Sheen & Center Spindle Hole */}
                 <div
-                  className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full bg-white shadow transition-transform duration-150 group-hover/seek:scale-125"
-                  style={{ left: `${progressPct}%` }}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,transparent_28%,rgba(0,0,0,0.26)_66%,rgba(255,255,255,0.14)_100%)]"
                 />
-                <input
-                  type="range"
-                  min={0}
-                  max={displayDuration || 1}
-                  step={1}
-                  value={Math.min(position, displayDuration || 1)}
-                  disabled={!isHost || !currentTrack}
-                  aria-label="Thanh tiến trình bài hát"
-                  onChange={(e) => handleSeek(Number(e.target.value))}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#09090d] ring-1 ring-white/40"
                 />
               </div>
-            </Tooltip>
 
-            <span className="w-10 font-mono text-[11px] text-white/55">
-              {formatTime(displayDuration)}
-            </span>
-          </div>
-
-          {/* Bottom Control Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Left: Playback + Track Summary */}
-            <div className="flex items-center gap-2 min-w-0">
-              <Tooltip
-                content={isHost ? (isPlaying ? 'Tạm dừng' : 'Phát nhạc') : controlDisabledTip}
-              >
-                <button
-                  type="button"
-                  disabled={!isHost || !currentTrack}
-                  onClick={handleTogglePlay}
-                  aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-950 transition-transform hover:scale-105 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  {isPlaying ? (
-                    <Pause className="h-4 w-4" />
-                  ) : (
-                    <Play className="h-4 w-4 ml-0.5" />
-                  )}
-                </button>
-              </Tooltip>
-
-              <Tooltip content={isHost ? 'Bài tiếp theo' : controlDisabledTip}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  disabled={!isHost || !currentTrack}
-                  onClick={onSkip}
-                  aria-label="Bài tiếp theo"
-                  className="h-8 w-8 text-white/75 hover:text-white hover:bg-white/10"
-                >
-                  <SkipForward className="h-4 w-4" />
-                </Button>
-              </Tooltip>
-
-              {!isHost && (
-                <Tooltip content="Đồng bộ lại vị trí phát theo Host">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleResyncClick}
-                    className="h-8 px-2.5 text-xs text-white/75 hover:text-white hover:bg-white/10"
-                  >
-                    <RefreshCw className={cn('h-3.5 w-3.5', syncing && 'animate-spin')} />
-                    <span className="hidden sm:inline">Re-sync</span>
-                  </Button>
-                </Tooltip>
-              )}
-
-              <div className="hidden md:block min-w-0 pl-1">
-                <p className="truncate text-xs font-medium text-white/90 max-w-[220px]">
-                  {currentTrack?.trackTitle ?? 'Chưa có bài hát'}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-medium text-white/90">
+                  {currentTrack?.trackTitle ?? 'Chưa có bài phát'}
                 </p>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-white/45">
+                  {effectivePlaying && (
+                    <span className="inline-flex h-2.5 items-end gap-[1.5px] shrink-0" aria-hidden="true">
+                      <span className="h-2 w-[1.5px] rounded-full bg-white/80 animate-eq-bar" />
+                      <span
+                        style={{ animationDelay: '0.18s' }}
+                        className="h-2.5 w-[1.5px] rounded-full bg-white/80 animate-eq-bar"
+                      />
+                      <span
+                        style={{ animationDelay: '0.35s' }}
+                        className="h-1.5 w-[1.5px] rounded-full bg-white/80 animate-eq-bar"
+                      />
+                    </span>
+                  )}
+                  <span className="truncate">
+                    {currentTrack
+                      ? `${isPlaying ? 'Đang đồng bộ' : 'Đang tạm dừng'} · ${sourceDisplayLabel}`
+                      : 'Sẵn sàng đồng bộ'}
+                  </span>
+
+                  {!isHost && currentTrack && (
+                    <Tooltip content="Đồng bộ lại vị trí phát theo Host">
+                      <button
+                        type="button"
+                        onClick={handleResyncClick}
+                        aria-label="Đồng bộ lại với Host"
+                        className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] px-1.5 py-0 text-[10px] text-white/75 hover:bg-white/12 hover:text-white transition-colors shrink-0 cursor-pointer"
+                      >
+                        <RefreshCw className={cn('h-2.5 w-2.5', syncing && 'animate-spin')} />
+                        <span>Sync</span>
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Right: Volume, Save, Video/Artwork, Lyrics (Focus Mode), Ambient, Focus Mode */}
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-2 w-28 sm:w-32 mr-1">
+            {/* Zone 2 (Center): Hero Luminous Orb Transport Cluster */}
+            <div className="flex items-center justify-center gap-2.5 justify-self-center">
+              <Tooltip content={saveNotice ?? (isTrackSaved ? 'Đã lưu vào thư viện' : 'Lưu bài hát')}>
+                <span>
+                  <ConsoleUtilityButton
+                    active={isTrackSaved}
+                    disabled={!currentTrack || saveMutation.isPending}
+                    ariaLabel="Lưu bài hát"
+                    onClick={() => saveMutation.mutate()}
+                  >
+                    {saveMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Bookmark className={cn('h-4 w-4', isTrackSaved && 'fill-white')} />
+                    )}
+                  </ConsoleUtilityButton>
+                </span>
+              </Tooltip>
+
+              <Tooltip content={isHost ? (isPlaying ? 'Tạm dừng' : 'Phát nhạc') : controlDisabledTip}>
+                <span>
+                  <button
+                    type="button"
+                    disabled={!isHost || !currentTrack}
+                    onClick={handleTogglePlay}
+                    aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
+                    className={cn(
+                      'flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-zinc-950 transition-all duration-200 hover:scale-105 active:scale-95 shadow-[0_0_24px_rgba(255,255,255,0.35)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100',
+                      isPlaying && 'ring-4 ring-white/15',
+                    )}
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-4 w-4 fill-zinc-950" />
+                    ) : (
+                      <Play className="h-4 w-4 fill-zinc-950 ml-0.5" />
+                    )}
+                  </button>
+                </span>
+              </Tooltip>
+
+              <Tooltip content={isHost ? 'Bài tiếp theo' : controlDisabledTip}>
+                <span>
+                  <button
+                    type="button"
+                    disabled={!isHost || !currentTrack}
+                    onClick={onSkip}
+                    aria-label="Bài tiếp theo"
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-white/75 transition-all duration-200 hover:translate-x-0.5 hover:bg-white/10 hover:text-white disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed disabled:hover:translate-x-0"
+                  >
+                    <SkipForward className="h-4 w-4" />
+                  </button>
+                </span>
+              </Tooltip>
+            </div>
+
+            {/* Zone 3 (Right): Luminous Monochrome Volume + Glass Utility Dock */}
+            <div className="flex items-center justify-between sm:justify-end gap-2.5 min-w-0">
+              {/* Pure White Monochrome Volume Slider */}
+              <div className="group/vol flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setVolume((v) => (v > 0 ? 0 : 70))}
                   aria-label={volume === 0 ? 'Bật âm lượng' : 'Tắt âm lượng'}
-                  className="text-white/65 hover:text-white cursor-pointer"
+                  className="text-white/60 hover:text-white transition-colors cursor-pointer"
                 >
                   {volume === 0 ? (
                     <VolumeX className="h-4 w-4" />
@@ -748,173 +833,152 @@ export function MediaStage({
                     <Volume2 className="h-4 w-4" />
                   )}
                 </button>
-                <Slider
-                  value={volume}
-                  min={0}
-                  max={100}
-                  onChange={setVolume}
-                  ariaLabel="Âm lượng trình phát"
-                />
-              </div>
 
-              <Tooltip content={saveNotice ?? (isTrackSaved ? 'Đã lưu bài hát' : 'Lưu bài hát')}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  disabled={!currentTrack || saveMutation.isPending}
-                  onClick={() => saveMutation.mutate()}
-                  aria-label="Lưu bài hát"
-                  className={cn(
-                    'h-8 w-8 rounded-full hover:bg-white/10',
-                    isTrackSaved ? 'text-accent' : 'text-white/70 hover:text-white',
-                  )}
-                >
-                  {saveMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Bookmark className={cn('h-4 w-4', isTrackSaved && 'fill-accent')} />
-                  )}
-                </Button>
-              </Tooltip>
-
-              {/* Video / Artwork Toggle (YouTube only) */}
-              {currentTrack && isYouTube && (
-                <Tooltip
-                  content={
-                    displayMode === 'video'
-                      ? 'Chuyển sang chế độ Ảnh bìa'
-                      : 'Chuyển sang chế độ Video'
-                  }
-                >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() =>
-                      setDisplayMode((m) => (m === 'video' ? 'artwork' : 'video'))
-                    }
-                    aria-label={
-                      displayMode === 'video' ? 'Chuyển sang Ảnh bìa' : 'Chuyển sang Video'
-                    }
-                    className={cn(
-                      'h-8 w-8 rounded-full hover:bg-white/10',
-                      displayMode === 'video'
-                        ? 'bg-white/15 text-white'
-                        : 'text-white/70 hover:text-white',
-                    )}
-                  >
-                    {displayMode === 'video' ? (
-                      <ImageIcon className="h-4 w-4" />
-                    ) : (
-                      <Video className="h-4 w-4" />
-                    )}
-                  </Button>
-                </Tooltip>
-              )}
-
-              {/* Synced Lyrics Column Toggle (shown in Focus Mode) */}
-              {zenMode && onToggleLyrics && (
-                <Tooltip content="Bật/Tắt phụ đề">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={onToggleLyrics}
-                    aria-label="Bật/Tắt phụ đề"
-                    className={cn(
-                      'h-8 w-8 rounded-full hover:bg-white/10',
-                      lyricsOpen ? 'bg-white/15 text-white' : 'text-white/60 hover:text-white',
-                    )}
-                  >
-                    <Subtitles className="h-4 w-4" />
-                  </Button>
-                </Tooltip>
-              )}
-
-              {/* Ambient Mixer Popover Trigger */}
-              <div className="relative">
-                <Tooltip content="Âm thanh nền (Ambient Mixer)">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setAmbientOpen((v) => !v)}
-                    aria-label="Mở Ambient Mixer"
-                    className={cn(
-                      'h-8 w-8 hover:bg-white/10',
-                      ambientOpen
-                        ? 'bg-white/15 text-accent-hover'
-                        : 'text-white/70 hover:text-white',
-                    )}
-                  >
-                    <Sliders className="h-4 w-4" />
-                  </Button>
-                </Tooltip>
-
-                {/* Keep AmbientMixer mounted so Web Audio continues playing when popover closes */}
-                <div
-                  className={cn(
-                    'absolute bottom-full right-0 mb-3 w-[300px] sm:w-[460px] xl:w-[680px] z-40 transition-all duration-200 origin-bottom-right',
-                    ambientOpen
-                      ? 'opacity-100 scale-100 pointer-events-auto'
-                      : 'opacity-0 scale-95 pointer-events-none',
-                  )}
-                >
-                  <AmbientMixer />
+                <div className="relative flex h-5 w-20 xl:w-24 items-center select-none">
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
+                    <div
+                      className="h-full rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.35)] transition-[width] duration-75"
+                      style={{ width: `${volume}%` }}
+                    />
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    style={{ left: `${volume}%` }}
+                    className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] opacity-0 scale-75 transition-all duration-150 group-hover/vol:opacity-100 group-hover/vol:scale-100 group-focus-within/vol:opacity-100 group-focus-within/vol:scale-100"
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={volume}
+                    aria-label="Âm lượng trình phát"
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
                 </div>
               </div>
 
-              {/* Ambient Desk Companion (Document Picture-in-Picture) Trigger */}
-              {onTogglePip && (
+              {/* Glass Utility Tray with macOS-style Luminous White Active Dots */}
+              <div className="flex items-center gap-0.5 rounded-full border border-white/[0.07] bg-white/[0.04] px-1.5 py-1">
+                {/* Video / Artwork Toggle (YouTube only) */}
+                {currentTrack && isYouTube && (
+                  <Tooltip
+                    content={
+                      displayMode === 'video'
+                        ? 'Chuyển sang chế độ Ảnh bìa'
+                        : 'Chuyển sang chế độ Video'
+                    }
+                  >
+                    <span>
+                      <ConsoleUtilityButton
+                        active={displayMode === 'video'}
+                        ariaLabel={
+                          displayMode === 'video' ? 'Chuyển sang Ảnh bìa' : 'Chuyển sang Video'
+                        }
+                        onClick={() =>
+                          setDisplayMode((m) => (m === 'video' ? 'artwork' : 'video'))
+                        }
+                      >
+                        {displayMode === 'video' ? (
+                          <ImageIcon className="h-4 w-4" />
+                        ) : (
+                          <Video className="h-4 w-4" />
+                        )}
+                      </ConsoleUtilityButton>
+                    </span>
+                  </Tooltip>
+                )}
+
+                {/* Synced Lyrics Column Toggle (shown in Focus Mode) */}
+                {zenMode && onToggleLyrics && (
+                  <Tooltip content="Bật/Tắt phụ đề">
+                    <span>
+                      <ConsoleUtilityButton
+                        active={lyricsOpen}
+                        ariaLabel="Bật/Tắt phụ đề"
+                        onClick={onToggleLyrics}
+                      >
+                        <Subtitles className="h-4 w-4" />
+                      </ConsoleUtilityButton>
+                    </span>
+                  </Tooltip>
+                )}
+
+                {/* Ambient Mixer Popover Trigger */}
+                <div className="relative">
+                  <Tooltip content="Âm thanh nền (Ambient Mixer)">
+                    <span>
+                      <ConsoleUtilityButton
+                        active={ambientOpen}
+                        ariaLabel="Mở Ambient Mixer"
+                        onClick={() => setAmbientOpen((v) => !v)}
+                      >
+                        <Sliders className="h-4 w-4" />
+                      </ConsoleUtilityButton>
+                    </span>
+                  </Tooltip>
+
+                  {/* Keep AmbientMixer mounted so Web Audio continues playing when popover closes */}
+                  <div
+                    className={cn(
+                      'absolute bottom-full right-0 mb-3.5 w-[300px] sm:w-[460px] xl:w-[680px] z-40 transition-all duration-200 origin-bottom-right',
+                      ambientOpen
+                        ? 'opacity-100 scale-100 pointer-events-auto'
+                        : 'opacity-0 scale-95 pointer-events-none',
+                    )}
+                  >
+                    <AmbientMixer />
+                  </div>
+                </div>
+
+                {/* Ambient Desk Companion (Document Picture-in-Picture) Trigger */}
+                {onTogglePip && (
+                  <Tooltip
+                    content={
+                      !isPipSupported
+                        ? 'Mini-Widget nổi hỗ trợ tốt nhất trên Chrome / Edge Desktop'
+                        : isPipOpen
+                          ? 'Đóng Mini-Widget'
+                          : 'Mở Mini-Widget nổi trên màn hình'
+                    }
+                  >
+                    <span className="hidden sm:inline-flex">
+                      <ConsoleUtilityButton
+                        active={isPipOpen}
+                        disabled={!isPipSupported}
+                        ariaLabel={
+                          isPipOpen ? 'Đóng Mini-Widget' : 'Mở Mini-Widget nổi trên màn hình'
+                        }
+                        onClick={onTogglePip}
+                      >
+                        <PictureInPicture2 className="h-4 w-4" />
+                      </ConsoleUtilityButton>
+                    </span>
+                  </Tooltip>
+                )}
+
+                {/* Focus / Zen Mode Trigger */}
                 <Tooltip
                   content={
-                    !isPipSupported
-                      ? 'Mini-Widget nổi hỗ trợ tốt nhất trên Chrome / Edge Desktop'
-                      : isPipOpen
-                        ? 'Đóng Mini-Widget'
-                        : 'Mở Mini-Widget nổi trên màn hình'
+                    zenMode ? 'Thoát Focus Mode (Esc)' : 'Focus Mode (kèm phụ đề đồng bộ)'
                   }
                 >
-                  <span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      disabled={!isPipSupported}
-                      onClick={onTogglePip}
-                      aria-label={isPipOpen ? 'Đóng Mini-Widget' : 'Mở Mini-Widget nổi trên màn hình'}
-                      className={cn(
-                        'hidden sm:inline-flex h-8 w-8 rounded-full hover:bg-white/10',
-                        isPipOpen
-                          ? 'bg-white/15 text-white'
-                          : 'text-white/70 hover:text-white disabled:opacity-35',
-                      )}
+                  <span className="hidden lg:inline-flex">
+                    <ConsoleUtilityButton
+                      active={zenMode}
+                      ariaLabel={zenMode ? 'Thoát Focus Mode' : 'Bật Focus Mode'}
+                      onClick={onToggleZenMode}
                     >
-                      <PictureInPicture2 className="h-4 w-4" />
-                    </Button>
+                      {zenMode ? (
+                        <Minimize2 className="h-4 w-4" />
+                      ) : (
+                        <Maximize2 className="h-4 w-4" />
+                      )}
+                    </ConsoleUtilityButton>
                   </span>
                 </Tooltip>
-              )}
-
-              {/* Focus / Zen Mode Trigger */}
-              <Tooltip
-                content={
-                  zenMode ? 'Thoát Focus Mode (Esc)' : 'Focus Mode (kèm phụ đề đồng bộ)'
-                }
-              >
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={onToggleZenMode}
-                  aria-label={zenMode ? 'Thoát Focus Mode' : 'Bật Focus Mode'}
-                  className={cn(
-                    'hidden lg:inline-flex h-8 w-8 hover:bg-white/10',
-                    zenMode ? 'bg-white/15 text-primary-hover' : 'text-white/70 hover:text-white',
-                  )}
-                >
-                  {zenMode ? (
-                    <Minimize2 className="h-4 w-4" />
-                  ) : (
-                    <Maximize2 className="h-4 w-4" />
-                  )}
-                </Button>
-              </Tooltip>
+              </div>
             </div>
           </div>
         </div>
