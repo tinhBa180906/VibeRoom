@@ -1,5 +1,45 @@
 import { create } from 'zustand';
+import { ambientAudio, RoomSeatId } from '@/lib/ambientAudio';
 import { ReactionType } from '@/services/socket';
+
+export type { RoomSeatId };
+
+export type ActivityStatus = 'CODING' | 'STUDYING' | 'CHILLING' | 'BREAK';
+
+export const ACTIVITY_OPTIONS: Array<{
+  value: ActivityStatus;
+  emoji: string;
+  label: string;
+}> = [
+  { value: 'CODING', emoji: '💻', label: 'Đang code' },
+  { value: 'STUDYING', emoji: '📖', label: 'Học bài' },
+  { value: 'CHILLING', emoji: '🎧', label: 'Thư giãn' },
+  { value: 'BREAK', emoji: '☕', label: 'Nghỉ tay' },
+];
+
+export function getActivityBadgeMeta(
+  activity: ActivityStatus | null | undefined,
+): { emoji: string; label: string } | null {
+  if (!activity) return null;
+  const found = ACTIVITY_OPTIONS.find((opt) => opt.value === activity);
+  return found ? { emoji: found.emoji, label: found.label } : null;
+}
+
+export function getSeatZoneLabel(seatId: RoomSeatId | null | undefined): string | null {
+  if (!seatId) return null;
+  if (seatId.startsWith('window-')) return 'Cửa sổ mưa';
+  if (seatId.startsWith('fireplace-')) return 'Góc lò sưởi';
+  if (seatId.startsWith('cafe-')) return 'Quầy cà phê';
+  return 'Bàn tập trung';
+}
+
+export interface RoomPresence {
+  userId: string;
+  username: string;
+  avatarUrl: string | null;
+  seatId: RoomSeatId | null;
+  activity: ActivityStatus | null;
+}
 
 export interface RoomParticipantState {
   id: string;
@@ -101,6 +141,7 @@ interface RoomStoreState {
   connectionStatus: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
   room: RealtimeRoomMeta | null;
   participants: RoomParticipantState[];
+  presences: RoomPresence[];
   isHost: boolean;
   isMuted: boolean;
   playbackState: PlaybackState;
@@ -117,12 +158,14 @@ interface RoomStoreState {
       playbackState: PlaybackState;
       pomodoroState: PomodoroState;
       participants: RoomParticipantState[];
+      presences?: RoomPresence[];
       queueItems: RealtimeQueueItem[];
       messages: RealtimeMessage[];
     },
     currentUserId?: string,
   ) => void;
   setParticipants: (participants: RoomParticipantState[], currentUserId?: string) => void;
+  setPresences: (presences: RoomPresence[], currentUserId?: string) => void;
   applyHostChanged: (
     newHostId: string,
     newHostUsername: string,
@@ -141,7 +184,7 @@ interface RoomStoreState {
 
 const initialPlayback: PlaybackState = {
   trackId: null,
-  status: 'PAUSED',
+  status: 'PLAYING',
   position: 0,
   serverTimestamp: Date.now(),
 };
@@ -154,13 +197,23 @@ const initialPomodoro: PomodoroState = {
   serverTimestamp: Date.now(),
 };
 
+function syncMySpatialSeat(presences: RoomPresence[], currentUserId?: string): void {
+  if (!currentUserId) return;
+  const mine = presences.find((p) => p.userId === currentUserId);
+  const targetSeat = mine?.seatId ?? null;
+  if (ambientAudio.getCurrentSeat() !== targetSeat) {
+    ambientAudio.setSpatialSeat(targetSeat);
+  }
+}
+
 export const useRoomStore = create<RoomStoreState>((set) => ({
   connectionStatus: 'idle',
   room: null,
   participants: [],
+  presences: [],
   isHost: false,
   isMuted: false,
-  playbackState: initialPlayback,
+  playbackState: { ...initialPlayback, status: 'PAUSED' },
   pomodoroState: initialPomodoro,
   queueItems: [],
   messages: [],
@@ -173,9 +226,13 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
     const me = currentUserId
       ? payload.participants.find((p) => p.userId === currentUserId)
       : undefined;
+    const nextPresences = payload.presences ?? [];
+    syncMySpatialSeat(nextPresences, currentUserId);
+
     set({
       room: payload.room,
       participants: payload.participants,
+      presences: nextPresences,
       isHost: currentUserId ? payload.room.hostId === currentUserId : payload.room.isHost,
       isMuted: me?.isMuted ?? false,
       playbackState: payload.playbackState,
@@ -195,6 +252,11 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
         isMuted: me ? me.isMuted : state.isMuted,
       };
     }),
+
+  setPresences: (presences, currentUserId) => {
+    syncMySpatialSeat(presences, currentUserId);
+    set({ presences });
+  },
 
   applyHostChanged: (newHostId, newHostUsername, participants, currentUserId) =>
     set((state) => {
@@ -243,18 +305,21 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
 
   setToastError: (toastError) => set({ toastError }),
 
-  resetRoomState: () =>
+  resetRoomState: () => {
+    ambientAudio.setSpatialSeat(null);
     set({
       connectionStatus: 'idle',
       room: null,
       participants: [],
+      presences: [],
       isHost: false,
       isMuted: false,
-      playbackState: { ...initialPlayback, serverTimestamp: Date.now() },
+      playbackState: { ...initialPlayback, status: 'PAUSED', serverTimestamp: Date.now() },
       pomodoroState: { ...initialPomodoro, serverTimestamp: Date.now() },
       queueItems: [],
       messages: [],
       floatingReactions: [],
       toastError: null,
-    }),
+    });
+  },
 }));

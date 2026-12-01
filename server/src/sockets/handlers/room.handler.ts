@@ -5,11 +5,13 @@ import { roomRepository, RoomWithDetails } from '../../repositories/room.reposit
 import { MAX_ROOM_PARTICIPANTS } from '../../services/room.service';
 import { RoomStateStore } from '../state.store';
 import {
+  activityUpdateSchema,
   AppServer,
   AppSocket,
   emitSocketError,
   roomJoinSchema,
   roomLeaveSchema,
+  seatSelectSchema,
   SocketAck,
 } from '../types';
 
@@ -68,6 +70,15 @@ async function handleMemberDeparture(
   if (socket.data.currentRoomId === roomId) {
     socket.data.currentRoomId = undefined;
     socket.data.currentRoomCode = undefined;
+  }
+
+  // Always release any occupied seat / activity presence when leaving or disconnecting
+  const presenceCleanup = store.removeUserPresence(roomId, user.id);
+  if (presenceCleanup.removed) {
+    io.to(roomId).emit('room:presence_updated', {
+      roomId,
+      presences: presenceCleanup.presences,
+    });
   }
 
   const before = await roomRepository.findById(roomId);
@@ -211,6 +222,7 @@ export function registerRoomHandlers(
         playbackState,
         pomodoroState,
         participants: formatParticipants(updatedRoom),
+        presences: store.getRoomPresence(updatedRoom.id),
         queueItems,
         messages,
       };
@@ -234,6 +246,79 @@ export function registerRoomHandlers(
       io.to(updatedRoom.id).emit('chat:message', sysMsg);
     } catch {
       emitSocketError(socket, 'INTERNAL_ERROR', 'Lỗi khi tham gia phòng', ack);
+    }
+  });
+
+  socket.on('room:seat_select', async (rawPayload: unknown, ack?: SocketAck) => {
+    try {
+      const parsed = seatSelectSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        emitSocketError(socket, 'VALIDATION_ERROR', 'Dữ liệu chọn chỗ ngồi không hợp lệ', ack);
+        return;
+      }
+
+      const { roomId, seatId } = parsed.data;
+      const user = socket.data.user;
+
+      const room = await roomRepository.findById(roomId);
+      if (!room || room.status !== 'ACTIVE') {
+        emitSocketError(socket, 'ROOM_NOT_FOUND', 'Phòng không tồn tại hoặc đã đóng', ack);
+        return;
+      }
+
+      const isInRoom = room.participants.some((p) => p.userId === user.id);
+      if (!isInRoom) {
+        emitSocketError(socket, 'NOT_IN_ROOM', 'Bạn không ở trong phòng này', ack);
+        return;
+      }
+
+      const result = store.selectSeat(roomId, user, seatId);
+      if (!result.ok) {
+        emitSocketError(socket, result.code, result.message, ack);
+        return;
+      }
+
+      const payload = { roomId, presences: result.presences };
+      io.to(roomId).emit('room:presence_updated', payload);
+      if (typeof ack === 'function') {
+        ack({ ok: true, data: payload });
+      }
+    } catch {
+      emitSocketError(socket, 'INTERNAL_ERROR', 'Lỗi khi cập nhật chỗ ngồi', ack);
+    }
+  });
+
+  socket.on('room:activity_update', async (rawPayload: unknown, ack?: SocketAck) => {
+    try {
+      const parsed = activityUpdateSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        emitSocketError(socket, 'VALIDATION_ERROR', 'Trạng thái hoạt động không hợp lệ', ack);
+        return;
+      }
+
+      const { roomId, activity } = parsed.data;
+      const user = socket.data.user;
+
+      const room = await roomRepository.findById(roomId);
+      if (!room || room.status !== 'ACTIVE') {
+        emitSocketError(socket, 'ROOM_NOT_FOUND', 'Phòng không tồn tại hoặc đã đóng', ack);
+        return;
+      }
+
+      const isInRoom = room.participants.some((p) => p.userId === user.id);
+      if (!isInRoom) {
+        emitSocketError(socket, 'NOT_IN_ROOM', 'Bạn không ở trong phòng này', ack);
+        return;
+      }
+
+      const presences = store.setUserActivity(roomId, user, activity);
+      const payload = { roomId, presences };
+      io.to(roomId).emit('room:presence_updated', payload);
+      if (typeof ack === 'function') {
+        ack({ ok: true, data: payload });
+      }
+    } catch {
+      emitSocketError(socket, 'INTERNAL_ERROR', 'Lỗi khi cập nhật trạng thái hoạt động', ack);
     }
   });
 

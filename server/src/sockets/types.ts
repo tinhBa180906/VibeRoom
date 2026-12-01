@@ -1,6 +1,7 @@
 import { UserRole } from '@prisma/client';
 import { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { z } from 'zod';
+import { ACTIVITY_STATUSES, ROOM_SEAT_IDS } from '../constants/roomSeats';
 
 export interface SocketUser {
   id: string;
@@ -153,4 +154,14 @@ export const muteMemberSchema = z.object({
 export const kickMemberSchema = z.object({
   roomId: z.string().uuid(),
   targetUserId: z.string().uuid(),
+});
+
+export const seatSelectSchema = z.object({
+  roomId: z.string().uuid(),
+  seatId: z.enum(ROOM_SEAT_IDS).nullable(),
+});
+
+export const activityUpdateSchema = z.object({
+  roomId: z.string().uuid(),
+  activity: z.enum(ACTIVITY_STATUSES).nullable(),
 });

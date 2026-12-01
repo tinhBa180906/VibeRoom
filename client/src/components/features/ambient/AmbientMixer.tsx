@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CloudRain, Coffee, Flame, Sliders, VolumeX, Waves, Wind } from 'lucide-react';
 import { Button, Slider } from '@/components/ui';
-import { AmbientAudioEngine, AmbientChannelId } from '@/lib/ambientAudio';
+import { ambientAudio, AmbientChannelId } from '@/lib/ambientAudio';
 
 interface ChannelUiState {
   id: AmbientChannelId;
@@ -27,25 +27,21 @@ const CHANNEL_ICONS: Record<AmbientChannelId, typeof CloudRain> = {
 
 export function AmbientMixer() {
   const [channels, setChannels] = useState<ChannelUiState[]>(INITIAL_CHANNELS);
-  const engineRef = useRef<AmbientAudioEngine | null>(null);
 
   useEffect(() => {
-    const engine = new AmbientAudioEngine();
-    engineRef.current = engine;
     return () => {
-      engine.dispose();
-      engineRef.current = null;
+      ambientAudio.dispose();
     };
   }, []);
 
   const updateVolume = (id: AmbientChannelId, volume: number) => {
     setChannels((prev) => prev.map((ch) => (ch.id === id ? { ...ch, volume } : ch)));
-    engineRef.current?.setChannelVolume(id, volume);
+    ambientAudio.setChannelVolume(id, volume);
   };
 
   const muteAll = () => {
     setChannels((prev) => prev.map((ch) => ({ ...ch, volume: 0 })));
-    engineRef.current?.muteAll();
+    ambientAudio.muteAll();
   };
 
   const activeCount = channels.filter((c) => c.volume > 0).length;
@@ -56,7 +52,7 @@ export function AmbientMixer() {
         <div className="flex items-center gap-2">
           <Sliders className="h-4 w-4 text-accent" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-            Ambient Mixer (Web Audio)
+            Ambient Mixer (Spatial Web Audio)
           </h3>
           {activeCount > 0 && (
             <span className="rounded-full bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-medium text-accent-hover">

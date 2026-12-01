@@ -11,6 +11,7 @@ import {
   Minimize2,
   Music2,
   Pause,
+  PictureInPicture2,
   Play,
   RefreshCw,
   SkipForward,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AmbientMixer } from '@/components/features/ambient/AmbientMixer';
 import { Badge, Button, Slider, Tooltip } from '@/components/ui';
+import { usePlayerClockStore } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
 import { getApiErrorCode } from '@/services/api';
 import { savedTrackService } from '@/services/savedTrack.service';
@@ -36,8 +38,11 @@ export interface MediaStageProps {
   isHost: boolean;
   zenMode: boolean;
   lyricsOpen?: boolean;
+  isPipSupported?: boolean;
+  isPipOpen?: boolean;
   onToggleZenMode: () => void;
   onToggleLyrics?: () => void;
+  onTogglePip?: () => void;
   onHostSync: (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => void;
   onSkip: () => void;
   onResync: () => void;
@@ -62,8 +67,11 @@ export function MediaStage({
   isHost,
   zenMode,
   lyricsOpen = true,
+  isPipSupported = false,
+  isPipOpen = false,
   onToggleZenMode,
   onToggleLyrics,
+  onTogglePip,
   onHostSync,
   onSkip,
   onResync,
@@ -111,6 +119,7 @@ export function MediaStage({
       if (seekDebounceRef.current) clearTimeout(seekDebounceRef.current);
       if (veilTimerRef.current) clearTimeout(veilTimerRef.current);
       if (shieldNoticeTimerRef.current) clearTimeout(shieldNoticeTimerRef.current);
+      usePlayerClockStore.getState().resetClock();
     };
   }, []);
 
@@ -236,6 +245,7 @@ export function MediaStage({
     if (!isHost || !currentTrack) return;
     positionRef.current = nextSec;
     setPosition(nextSec);
+    usePlayerClockStore.getState().setProgress(nextSec, duration > 0 ? duration : currentTrack.durationSec);
     if (isSoundCloud) {
       scBridgeRef.current?.seekTo(nextSec);
     } else if (ytPlayerRef.current) {
@@ -337,8 +347,12 @@ export function MediaStage({
                 onTimeUpdate={(sec) => {
                   positionRef.current = sec;
                   setPosition(sec);
+                  usePlayerClockStore.getState().setProgress(sec, displayDuration);
                 }}
-                onDuration={(sec) => setDuration(sec)}
+                onDuration={(sec) => {
+                  setDuration(sec);
+                  usePlayerClockStore.getState().setProgress(positionRef.current, sec);
+                }}
                 onEnded={() => {
                   if (isHost) onSkip();
                 }}
@@ -409,11 +423,19 @@ export function MediaStage({
                     if (Number.isFinite(el.currentTime)) {
                       positionRef.current = el.currentTime;
                       setPosition(el.currentTime);
+                      const dur =
+                        Number.isFinite(el.duration) && el.duration > 0
+                          ? el.duration
+                          : displayDuration;
+                      usePlayerClockStore.getState().setProgress(el.currentTime, dur);
                     }
                   }}
                   onDurationChange={(e) => {
                     const el = e.currentTarget;
-                    if (Number.isFinite(el.duration) && el.duration > 0) setDuration(el.duration);
+                    if (Number.isFinite(el.duration) && el.duration > 0) {
+                      setDuration(el.duration);
+                      usePlayerClockStore.getState().setProgress(positionRef.current, el.duration);
+                    }
                   }}
                   onEnded={() => {
                     if (isHost) onSkip();
@@ -838,6 +860,37 @@ export function MediaStage({
                   <AmbientMixer />
                 </div>
               </div>
+
+              {/* Ambient Desk Companion (Document Picture-in-Picture) Trigger */}
+              {onTogglePip && (
+                <Tooltip
+                  content={
+                    !isPipSupported
+                      ? 'Mini-Widget nổi hỗ trợ tốt nhất trên Chrome / Edge Desktop'
+                      : isPipOpen
+                        ? 'Đóng Mini-Widget'
+                        : 'Mở Mini-Widget nổi trên màn hình'
+                  }
+                >
+                  <span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      disabled={!isPipSupported}
+                      onClick={onTogglePip}
+                      aria-label={isPipOpen ? 'Đóng Mini-Widget' : 'Mở Mini-Widget nổi trên màn hình'}
+                      className={cn(
+                        'hidden sm:inline-flex h-8 w-8 rounded-full hover:bg-white/10',
+                        isPipOpen
+                          ? 'bg-white/15 text-white'
+                          : 'text-white/70 hover:text-white disabled:opacity-35',
+                      )}
+                    >
+                      <PictureInPicture2 className="h-4 w-4" />
+                    </Button>
+                  </span>
+                </Tooltip>
+              )}
 
               {/* Focus / Zen Mode Trigger */}
               <Tooltip

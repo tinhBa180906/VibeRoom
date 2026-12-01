@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { Music2, RotateCcw, Search, Sparkles } from 'lucide-react';
+import { buildTrackLyricsKey, useSyncedLyrics } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
-import { lyricsService } from '@/services/lyrics.service';
 import { RealtimeQueueItem } from '@/stores/roomStore';
 
 export interface FocusLyricsPanelProps {
@@ -33,71 +32,31 @@ export function FocusLyricsPanel({
   const lineRefs = useRef<Array<HTMLButtonElement | HTMLParagraphElement | null>>([]);
   const userScrolledUntilRef = useRef<number>(0);
 
-  // Track-scoped manual search state without synchronous setState in useEffect
-  const trackIdentity = currentTrack ? `${currentTrack.id}::${currentTrack.trackUrl}` : 'idle';
-  const [manualSearchState, setManualSearchState] = useState<{
+  const trackIdentity = buildTrackLyricsKey(currentTrack);
+  const {
+    lyrics,
+    isLoading,
+    isFetching,
+    syncedLines,
+    plainLines,
+    activeIndex,
+    activeManualQuery,
+    setManualQueryForTrack,
+  } = useSyncedLyrics(currentTrack, currentTime, duration);
+
+  const [uiSearchState, setUiSearchState] = useState<{
     trackKey: string;
-    submittedQuery: string;
     draft: string;
     searchOpen: boolean;
   }>({
     trackKey: trackIdentity,
-    submittedQuery: '',
     draft: '',
     searchOpen: false,
   });
 
-  const activeManualQuery =
-    manualSearchState.trackKey === trackIdentity ? manualSearchState.submittedQuery : '';
-  const draftInput =
-    manualSearchState.trackKey === trackIdentity ? manualSearchState.draft : '';
+  const draftInput = uiSearchState.trackKey === trackIdentity ? uiSearchState.draft : '';
   const isManualSearchOpen =
-    manualSearchState.trackKey === trackIdentity ? manualSearchState.searchOpen : false;
-
-  const durationHint =
-    duration > 0 ? Math.round(duration / 10) * 10 : (currentTrack?.durationSec ?? 0);
-
-  const { data: lyrics, isLoading, isFetching } = useQuery({
-    queryKey: [
-      'lyrics',
-      currentTrack?.trackUrl ?? '',
-      currentTrack?.trackTitle ?? '',
-      activeManualQuery,
-    ],
-    queryFn: () =>
-      lyricsService.getLyrics({
-        title: currentTrack!.trackTitle,
-        durationSec: durationHint > 0 ? durationHint : undefined,
-        query: activeManualQuery || undefined,
-      }),
-    enabled: Boolean(currentTrack?.trackTitle),
-    staleTime: 30 * 60 * 1000,
-    retry: 1,
-  });
-
-  const syncedLines = useMemo(
-    () => (lyrics?.mode === 'synced' ? lyrics.lines : []),
-    [lyrics],
-  );
-  const plainLines = useMemo(
-    () => (lyrics?.mode === 'plain' ? lyrics.plainLines : []),
-    [lyrics],
-  );
-
-  // Determine active synced line (last line with timeSec <= currentTime + 0.15)
-  const activeIndex = useMemo(() => {
-    if (syncedLines.length === 0) return -1;
-    const adjustedTime = currentTime + 0.15;
-    let idx = -1;
-    for (let i = 0; i < syncedLines.length; i++) {
-      if (syncedLines[i].timeSec <= adjustedTime) {
-        idx = i;
-      } else {
-        break;
-      }
-    }
-    return idx;
-  }, [syncedLines, currentTime]);
+    uiSearchState.trackKey === trackIdentity ? uiSearchState.searchOpen : false;
 
   // Smoothly center active synced line around ~35% from top of container
   useEffect(() => {
@@ -142,9 +101,9 @@ export function FocusLyricsPanel({
     const trimmed = draftInput.trim();
     if (!trimmed) return;
     userScrolledUntilRef.current = 0;
-    setManualSearchState({
+    setManualQueryForTrack(trimmed);
+    setUiSearchState({
       trackKey: trackIdentity,
-      submittedQuery: trimmed,
       draft: trimmed,
       searchOpen: false,
     });
@@ -152,9 +111,9 @@ export function FocusLyricsPanel({
 
   const handleResetAutoQuery = () => {
     userScrolledUntilRef.current = 0;
-    setManualSearchState({
+    setManualQueryForTrack('');
+    setUiSearchState({
       trackKey: trackIdentity,
-      submittedQuery: '',
       draft: '',
       searchOpen: false,
     });
@@ -205,9 +164,8 @@ export function FocusLyricsPanel({
           <button
             type="button"
             onClick={() =>
-              setManualSearchState((prev) => ({
+              setUiSearchState((prev) => ({
                 trackKey: trackIdentity,
-                submittedQuery: prev.trackKey === trackIdentity ? prev.submittedQuery : '',
                 draft: prev.trackKey === trackIdentity ? prev.draft : '',
                 searchOpen: !(prev.trackKey === trackIdentity && prev.searchOpen),
               }))
@@ -227,12 +185,11 @@ export function FocusLyricsPanel({
             type="text"
             value={draftInput}
             onChange={(e) =>
-              setManualSearchState((prev) => ({
+              setUiSearchState({
                 trackKey: trackIdentity,
-                submittedQuery: prev.trackKey === trackIdentity ? prev.submittedQuery : '',
                 draft: e.target.value,
                 searchOpen: true,
-              }))
+              })
             }
             placeholder="Nhập tên bài & ca sĩ (VD: Akuma no Ko Ai Higuchi)..."
             aria-label="Tìm lại lời bài hát"
@@ -351,12 +308,11 @@ export function FocusLyricsPanel({
                 type="text"
                 value={draftInput}
                 onChange={(e) =>
-                  setManualSearchState((prev) => ({
+                  setUiSearchState({
                     trackKey: trackIdentity,
-                    submittedQuery: prev.trackKey === trackIdentity ? prev.submittedQuery : '',
                     draft: e.target.value,
                     searchOpen: false,
-                  }))
+                  })
                 }
                 placeholder="VD: Akuma no Ko Ai Higuchi"
                 aria-label="Gõ tên bài hát để tìm lời"

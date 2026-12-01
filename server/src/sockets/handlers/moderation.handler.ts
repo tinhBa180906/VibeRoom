@@ -1,5 +1,6 @@
 import { messageRepository } from '../../repositories/message.repository';
 import { roomRepository } from '../../repositories/room.repository';
+import { RoomStateStore, stateStore } from '../state.store';
 import {
   AppServer,
   AppSocket,
@@ -10,7 +11,11 @@ import {
   transferHostSchema,
 } from '../types';
 
-export function registerModerationHandlers(io: AppServer, socket: AppSocket): void {
+export function registerModerationHandlers(
+  io: AppServer,
+  socket: AppSocket,
+  store: RoomStateStore = stateStore,
+): void {
   // BR-01: Host transfers host role manually
   socket.on('room:transfer_host', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
@@ -158,6 +163,13 @@ export function registerModerationHandlers(io: AppServer, socket: AppSocket): vo
       }
 
       if (updated) {
+        const presenceCleanup = store.removeUserPresence(roomId, targetUserId);
+        if (presenceCleanup.removed) {
+          io.to(roomId).emit('room:presence_updated', {
+            roomId,
+            presences: presenceCleanup.presences,
+          });
+        }
         const sysMsg = await messageRepository.createMessage({
           roomId,
           messageType: 'SYSTEM',

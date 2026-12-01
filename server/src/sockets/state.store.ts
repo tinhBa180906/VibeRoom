@@ -1,5 +1,11 @@
 import Redis from 'ioredis';
 import { env } from '../config/env';
+import {
+  ActivityStatus,
+  PresenceUserIdentity,
+  RoomSeatId,
+  RoomUserPresence,
+} from '../constants/roomSeats';
 import { PlaybackState, PomodoroState } from './types';
 
 export const DEFAULT_PLAYBACK_STATE: PlaybackState = {
@@ -25,6 +31,7 @@ export class RoomStateStore {
   private readonly playbackMap = new Map<string, PlaybackState>();
   private readonly pomodoroMap = new Map<string, PomodoroState>();
   private readonly rateLimitMap = new Map<string, number[]>();
+  private readonly presenceMap = new Map<string, Map<string, RoomUserPresence>>();
 
   // Lifecycle timers (always process-local)
   private readonly hostTransferTimers = new Map<string, NodeJS.Timeout>();
@@ -203,6 +210,108 @@ export class RoomStateStore {
     }
   }
 
+  // --- Room Seat & Activity Presence ---
+
+  getRoomPresence(roomId: string): RoomUserPresence[] {
+    const roomPresences = this.presenceMap.get(roomId);
+    return roomPresences ? Array.from(roomPresences.values()) : [];
+  }
+
+  selectSeat(
+    roomId: string,
+    user: PresenceUserIdentity,
+    seatId: RoomSeatId | null,
+  ):
+    | { ok: true; presences: RoomUserPresence[] }
+    | { ok: false; code: 'SEAT_OCCUPIED'; message: string } {
+    let roomPresences = this.presenceMap.get(roomId);
+    if (!roomPresences) {
+      roomPresences = new Map<string, RoomUserPresence>();
+      this.presenceMap.set(roomId, roomPresences);
+    }
+
+    if (seatId !== null) {
+      for (const occupant of roomPresences.values()) {
+        if (occupant.seatId === seatId && occupant.userId !== user.id) {
+          return {
+            ok: false,
+            code: 'SEAT_OCCUPIED',
+            message: 'Chỗ ngồi này đã có người chọn',
+          };
+        }
+      }
+    }
+
+    const existing = roomPresences.get(user.id);
+    const nextActivity = existing?.activity ?? null;
+
+    if (seatId === null && nextActivity === null) {
+      roomPresences.delete(user.id);
+      if (roomPresences.size === 0) {
+        this.presenceMap.delete(roomId);
+      }
+    } else {
+      roomPresences.set(user.id, {
+        userId: user.id,
+        username: user.username,
+        avatarUrl: user.avatarUrl,
+        seatId,
+        activity: nextActivity,
+      });
+    }
+
+    return { ok: true, presences: this.getRoomPresence(roomId) };
+  }
+
+  setUserActivity(
+    roomId: string,
+    user: PresenceUserIdentity,
+    activity: ActivityStatus | null,
+  ): RoomUserPresence[] {
+    let roomPresences = this.presenceMap.get(roomId);
+    if (!roomPresences) {
+      roomPresences = new Map<string, RoomUserPresence>();
+      this.presenceMap.set(roomId, roomPresences);
+    }
+
+    const existing = roomPresences.get(user.id);
+    const currentSeat = existing?.seatId ?? null;
+
+    if (activity === null && currentSeat === null) {
+      roomPresences.delete(user.id);
+      if (roomPresences.size === 0) {
+        this.presenceMap.delete(roomId);
+      }
+    } else {
+      roomPresences.set(user.id, {
+        userId: user.id,
+        username: user.username,
+        avatarUrl: user.avatarUrl,
+        seatId: currentSeat,
+        activity,
+      });
+    }
+
+    return this.getRoomPresence(roomId);
+  }
+
+  removeUserPresence(
+    roomId: string,
+    userId: string,
+  ): { removed: boolean; presences: RoomUserPresence[] } {
+    const roomPresences = this.presenceMap.get(roomId);
+    if (!roomPresences || !roomPresences.has(userId)) {
+      return { removed: false, presences: this.getRoomPresence(roomId) };
+    }
+
+    roomPresences.delete(userId);
+    if (roomPresences.size === 0) {
+      this.presenceMap.delete(roomId);
+    }
+
+    return { removed: true, presences: this.getRoomPresence(roomId) };
+  }
+
   clearAll(): void {
     for (const t of this.hostTransferTimers.values()) clearTimeout(t);
     for (const t of this.roomCloseTimers.values()) clearTimeout(t);
@@ -213,6 +322,7 @@ export class RoomStateStore {
     this.playbackMap.clear();
     this.pomodoroMap.clear();
     this.rateLimitMap.clear();
+    this.presenceMap.clear();
   }
 
   async disconnect(): Promise<void> {

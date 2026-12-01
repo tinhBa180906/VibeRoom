@@ -39,7 +39,7 @@ export function createSocketServer(
     registerQueueHandlers(io, socket);
     registerChatHandlers(io, socket, customStore);
     registerPomodoroHandlers(io, socket, customStore);
-    registerModerationHandlers(io, socket);
+    registerModerationHandlers(io, socket, customStore);
   });
 
   return io;

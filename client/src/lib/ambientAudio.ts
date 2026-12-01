@@ -1,8 +1,67 @@
 export type AmbientChannelId = 'rain' | 'fire' | 'cafe' | 'waves' | 'wind';
 
+export type RoomSeatId =
+  | 'window-1'
+  | 'window-2'
+  | 'fireplace-1'
+  | 'fireplace-2'
+  | 'cafe-1'
+  | 'cafe-2'
+  | 'center-1'
+  | 'center-2';
+
 interface ChannelNodes {
-  gain: GainNode;
+  userGain: GainNode;
+  spatialGain: GainNode;
+  panner: StereoPannerNode | null;
   sources: AudioScheduledSourceNode[];
+}
+
+export interface ChannelSpatialProfile {
+  pan: number; // -1.0 (left) to +1.0 (right)
+  gain: number; // spatial distance multiplier
+}
+
+const NEUTRAL_SPATIAL_MAP: Record<AmbientChannelId, ChannelSpatialProfile> = {
+  rain: { pan: 0, gain: 1.0 },
+  fire: { pan: 0, gain: 1.0 },
+  cafe: { pan: 0, gain: 1.0 },
+  waves: { pan: 0, gain: 1.0 },
+  wind: { pan: 0, gain: 1.0 },
+};
+
+const WINDOW_SPATIAL_MAP: Record<AmbientChannelId, ChannelSpatialProfile> = {
+  rain: { pan: -0.55, gain: 1.25 },
+  wind: { pan: -0.45, gain: 1.15 },
+  waves: { pan: -0.35, gain: 1.05 },
+  fire: { pan: 0.45, gain: 0.65 },
+  cafe: { pan: 0.15, gain: 0.8 },
+};
+
+const FIREPLACE_SPATIAL_MAP: Record<AmbientChannelId, ChannelSpatialProfile> = {
+  fire: { pan: 0.55, gain: 1.25 },
+  rain: { pan: -0.45, gain: 0.65 },
+  wind: { pan: -0.35, gain: 0.7 },
+  cafe: { pan: -0.15, gain: 0.85 },
+  waves: { pan: -0.25, gain: 0.75 },
+};
+
+const CAFE_SPATIAL_MAP: Record<AmbientChannelId, ChannelSpatialProfile> = {
+  cafe: { pan: 0, gain: 1.25 },
+  rain: { pan: -0.3, gain: 0.75 },
+  fire: { pan: 0.3, gain: 0.8 },
+  wind: { pan: -0.2, gain: 0.75 },
+  waves: { pan: -0.2, gain: 0.8 },
+};
+
+export function getSpatialProfileForSeat(
+  seatId: RoomSeatId | null,
+): Record<AmbientChannelId, ChannelSpatialProfile> {
+  if (!seatId) return NEUTRAL_SPATIAL_MAP;
+  if (seatId.startsWith('window-')) return WINDOW_SPATIAL_MAP;
+  if (seatId.startsWith('fireplace-')) return FIREPLACE_SPATIAL_MAP;
+  if (seatId.startsWith('cafe-')) return CAFE_SPATIAL_MAP;
+  return NEUTRAL_SPATIAL_MAP;
 }
 
 /**
@@ -21,16 +80,13 @@ function finalizeSeamlessBuffer(data: Float32Array, targetPeak: number, fadeSamp
     data[i] *= scale;
   }
 
-  // Crossfade tail into head for click-free seamless looping
   const len = data.length;
   const fade = Math.min(fadeSamples, Math.floor(len / 8));
   for (let i = 0; i < fade; i++) {
     const t = i / fade;
     const headVal = data[i];
     const tailVal = data[len - fade + i];
-    // Blend start smoothly from tail to head
     data[i] = tailVal * (1 - t) + headVal * t;
-    // Fade out tail proportionally to avoid discontinuity
     data[len - fade + i] = tailVal * (1 - t) + headVal * t;
   }
 }
@@ -49,7 +105,6 @@ function createNoiseBuffer(ctx: AudioContext, type: 'pink' | 'brown'): AudioBuff
       lastOut = (lastOut + 0.02 * white) / 1.02;
       output[i] = lastOut;
     }
-    // Safe low amplitude (0.28 peak) + seamless crossfade
     finalizeSeamlessBuffer(output, 0.28, Math.floor(sampleRate * 0.15));
     return buffer;
   }
@@ -73,7 +128,6 @@ function createNoiseBuffer(ctx: AudioContext, type: 'pink' | 'brown'): AudioBuff
     output[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
     b6 = white * 0.115926;
   }
-  // Safe low amplitude (0.30 peak) + seamless crossfade
   finalizeSeamlessBuffer(output, 0.3, Math.floor(sampleRate * 0.15));
   return buffer;
 }
@@ -90,6 +144,7 @@ export class AmbientAudioEngine {
     ['waves', 0],
     ['wind', 0],
   ]);
+  private currentSeatId: RoomSeatId | null = null;
   private fireCrackleTimer: ReturnType<typeof setInterval> | null = null;
   private suspendTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -103,7 +158,7 @@ export class AmbientAudioEngine {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
 
-      // Master Soft Limiter (prevents clipping when multiple ambient layers sum)
+      // Master Soft Limiter (prevents clipping when multiple ambient layers + spatial boost sum)
       this.limiter = this.ctx.createDynamicsCompressor();
       this.limiter.threshold.setValueAtTime(-12, this.ctx.currentTime);
       this.limiter.knee.setValueAtTime(12, this.ctx.currentTime);
@@ -138,7 +193,6 @@ export class AmbientAudioEngine {
     if (anyActive || !this.ctx) return;
 
     if (this.suspendTimer) clearTimeout(this.suspendTimer);
-    // Allow GainNode ramp to reach 0 cleanly before suspending AudioContext
     this.suspendTimer = setTimeout(() => {
       const stillSilent = Array.from(this.channelVolumes.values()).every((v) => v === 0);
       if (stillSilent && this.ctx && this.ctx.state === 'running') {
@@ -152,7 +206,7 @@ export class AmbientAudioEngine {
     const pinkBuffer = createNoiseBuffer(ctx, 'pink');
     const brownBuffer = createNoiseBuffer(ctx, 'brown');
 
-    // 1. Rain: warm pink noise through soft bandpass + lowpass (< 2.8 kHz, no radio hiss)
+    // 1. Rain: warm pink noise through soft bandpass + lowpass (< 2.8 kHz)
     this.buildChannel('rain', ctx, destination, () => {
       const src = ctx.createBufferSource();
       src.buffer = pinkBuffer;
@@ -174,7 +228,7 @@ export class AmbientAudioEngine {
     });
 
     // 2. Campfire: warm deep brown rumble + soft bandpass-filtered subtle crackles
-    this.buildChannel('fire', ctx, destination, (channelGain) => {
+    this.buildChannel('fire', ctx, destination, (userGain) => {
       const src = ctx.createBufferSource();
       src.buffer = brownBuffer;
       src.loop = true;
@@ -183,12 +237,11 @@ export class AmbientAudioEngine {
       lp.type = 'lowpass';
       lp.frequency.setValueAtTime(240, ctx.currentTime);
 
-      // Warm filter dedicated to crackles so pops never sound harsh/metallic
       const crackleFilter = ctx.createBiquadFilter();
       crackleFilter.type = 'bandpass';
       crackleFilter.frequency.setValueAtTime(950, ctx.currentTime);
       crackleFilter.Q.setValueAtTime(1.8, ctx.currentTime);
-      crackleFilter.connect(channelGain);
+      crackleFilter.connect(userGain);
 
       src.connect(lp);
       src.start();
@@ -306,15 +359,34 @@ export class AmbientAudioEngine {
     id: AmbientChannelId,
     ctx: AudioContext,
     destination: GainNode,
-    builder: (channelGain: GainNode) => { output: AudioNode; sources: AudioScheduledSourceNode[] },
+    builder: (userGain: GainNode) => { output: AudioNode; sources: AudioScheduledSourceNode[] },
   ): void {
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0, ctx.currentTime);
-    gain.connect(destination);
+    const initialSpatial = getSpatialProfileForSeat(this.currentSeatId)[id];
 
-    const { output, sources } = builder(gain);
-    output.connect(gain);
-    this.channels.set(id, { gain, sources });
+    // User slider GainNode (never overwritten by spatial seat switching)
+    const userGain = ctx.createGain();
+    userGain.gain.setValueAtTime(0, ctx.currentTime);
+
+    // Spatial distance GainNode
+    const spatialGain = ctx.createGain();
+    spatialGain.gain.setValueAtTime(initialSpatial.gain, ctx.currentTime);
+
+    // StereoPannerNode (safe feature check for older WebKit builds)
+    const panner =
+      typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.setValueAtTime(initialSpatial.pan, ctx.currentTime);
+      userGain.connect(spatialGain);
+      spatialGain.connect(panner);
+      panner.connect(destination);
+    } else {
+      userGain.connect(spatialGain);
+      spatialGain.connect(destination);
+    }
+
+    const { output, sources } = builder(userGain);
+    output.connect(userGain);
+    this.channels.set(id, { userGain, spatialGain, panner, sources });
   }
 
   setChannelVolume(id: AmbientChannelId, percent: number): void {
@@ -329,13 +401,40 @@ export class AmbientAudioEngine {
     const channel = this.channels.get(id);
     if (!channel) return;
 
-    // Smooth quadratic/logarithmic curve + setTargetAtTime (zero zipper noise)
     const targetGain = Math.pow(clamped / 100, 2) * 0.4;
-    channel.gain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.03);
+    channel.userGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.03);
 
     if (clamped === 0) {
       this.scheduleSuspendIfSilent();
     }
+  }
+
+  /**
+   * Smoothly pans and adjusts distance gain across all ambient channels (~0.6s)
+   * based on the user's selected seat in the room without touching user volume sliders.
+   */
+  setSpatialSeat(seatId: RoomSeatId | null): void {
+    this.currentSeatId = seatId;
+    if (!this.ctx) return;
+
+    const profileMap = getSpatialProfileForSeat(seatId);
+    const now = this.ctx.currentTime;
+
+    for (const [channelId, nodes] of this.channels.entries()) {
+      const target = profileMap[channelId];
+      nodes.spatialGain.gain.setTargetAtTime(target.gain, now, 0.25);
+      if (nodes.panner) {
+        nodes.panner.pan.setTargetAtTime(target.pan, now, 0.25);
+      }
+    }
+  }
+
+  getCurrentSeat(): RoomSeatId | null {
+    return this.currentSeatId;
+  }
+
+  hasActiveChannels(): boolean {
+    return Array.from(this.channelVolumes.values()).some((v) => v > 0);
   }
 
   muteAll(): void {
@@ -344,7 +443,7 @@ export class AmbientAudioEngine {
     }
     if (!this.ctx) return;
     for (const channel of this.channels.values()) {
-      channel.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+      channel.userGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
     }
     this.scheduleSuspendIfSilent();
   }
@@ -371,6 +470,7 @@ export class AmbientAudioEngine {
       }
     }
     this.channels.clear();
+    this.currentSeatId = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
@@ -379,3 +479,5 @@ export class AmbientAudioEngine {
     }
   }
 }
+
+export const ambientAudio = new AmbientAudioEngine();

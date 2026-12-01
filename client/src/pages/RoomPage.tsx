@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Socket } from 'socket.io-client';
 import {
   AlertCircle,
+  Armchair,
   ArrowLeft,
   Check,
   Copy,
@@ -27,11 +29,13 @@ import { RoomLayout } from '@/components/layout';
 import { LiveChatBox } from '@/components/features/chat/LiveChatBox';
 import { ReactionBar } from '@/components/features/chat/ReactionBar';
 import { AmbientBackdrop } from '@/components/features/player/AmbientBackdrop';
+import { DeskCompanionWidget } from '@/components/features/player/DeskCompanionWidget';
 import { MediaStage } from '@/components/features/player/MediaStage';
 import { PomodoroWidget } from '@/components/features/pomodoro/PomodoroWidget';
 import { QueueList } from '@/components/features/queue/QueueList';
 import { CreateRoomModal } from '@/components/features/room/CreateRoomModal';
 import { ReportModal } from '@/components/features/room/ReportModal';
+import { SeatMapPanel } from '@/components/features/room/SeatMapPanel';
 import {
   Avatar,
   Badge,
@@ -54,16 +58,23 @@ import {
   Tooltip,
 } from '@/components/ui';
 import { getApiErrorCode, getApiErrorMessage } from '@/services/api';
+import { useDeskCompanionPiP } from '@/hooks/useDeskCompanionPiP';
+import { usePlayerClockStore } from '@/hooks/useSyncedLyrics';
 import { roomService } from '@/services/room.service';
 import { createRoomSocket, ReactionType, SocketAckResponse } from '@/services/socket';
 import { useAuthStore } from '@/stores/authStore';
 import {
+  ActivityStatus,
+  getActivityBadgeMeta,
+  getSeatZoneLabel,
   PlaybackState,
   PomodoroMode,
   PomodoroState,
   RealtimeMessage,
   RealtimeQueueItem,
   RoomParticipantState,
+  RoomPresence,
+  RoomSeatId,
   useRoomStore,
 } from '@/stores/roomStore';
 
@@ -103,6 +114,7 @@ export function RoomPage() {
     connectionStatus,
     room: liveRoom,
     participants,
+    presences,
     isHost,
     isMuted,
     playbackState,
@@ -114,6 +126,7 @@ export function RoomPage() {
     setConnectionStatus,
     applyRoomState,
     setParticipants,
+    setPresences,
     applyHostChanged,
     setPlaybackState,
     setPomodoroState,
@@ -136,6 +149,13 @@ export function RoomPage() {
   const [copied, setCopied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [seatMapOpen, setSeatMapOpen] = useState(false);
+  const {
+    isSupported: isPipSupported,
+    isOpen: isPipOpen,
+    pipContainer,
+    toggleCompanion,
+  } = useDeskCompanionPiP();
   const [reportTarget, setReportTarget] = useState<{
     targetType: 'USER' | 'ROOM';
     targetId: string;
@@ -206,12 +226,17 @@ export function RoomPage() {
         playbackState: PlaybackState;
         pomodoroState: PomodoroState;
         participants: RoomParticipantState[];
+        presences?: RoomPresence[];
         queueItems: RealtimeQueueItem[];
         messages: RealtimeMessage[];
       }) => {
         applyRoomState(payload, currentUser?.id);
       },
     );
+
+    socket.on('room:presence_updated', (payload: { presences: RoomPresence[] }) => {
+      setPresences(payload.presences, currentUser?.id);
+    });
 
     socket.on('room:member_joined', (payload: { participants: RoomParticipantState[] }) => {
       setParticipants(payload.participants, currentUser?.id);
@@ -443,6 +468,19 @@ export function RoomPage() {
     });
   };
 
+  const handleCompanionTogglePlay = () => {
+    if (!activeIsHost || !currentTrack) return;
+    const livePos = usePlayerClockStore.getState().currentTime;
+    const fallbackPos =
+      playbackState.status === 'PLAYING'
+        ? playbackState.position +
+          Math.max(0, (Date.now() - playbackState.serverTimestamp) / 1000)
+        : playbackState.position;
+    const currentPos = livePos > 0 ? livePos : fallbackPos;
+    const nextStatus = playbackState.status === 'PLAYING' ? 'PAUSED' : 'PLAYING';
+    handleHostSync(currentTrack.id, nextStatus, currentPos);
+  };
+
   const handleSkipTrack = () => {
     if (!activeIsHost) return;
     const waiting = queueItems.filter(
@@ -532,6 +570,36 @@ export function RoomPage() {
     socketRef.current?.emit('room:kick_member', { roomId: activeRoom.id, targetUserId });
   };
 
+  const handleSelectSeat = (seatId: RoomSeatId | null) => {
+    socketRef.current?.emit(
+      'room:seat_select',
+      { roomId: activeRoom.id, seatId },
+      (ack: SocketAckResponse) => {
+        if (!ack?.ok && ack?.error) {
+          showTransientToast(ack.error.message);
+        }
+      },
+    );
+  };
+
+  const handleSelectActivity = (activity: ActivityStatus | null) => {
+    socketRef.current?.emit(
+      'room:activity_update',
+      { roomId: activeRoom.id, activity },
+      (ack: SocketAckResponse) => {
+        if (!ack?.ok && ack?.error) {
+          showTransientToast(ack.error.message);
+        }
+      },
+    );
+  };
+
+  const myPresence = currentUser
+    ? presences.find((p) => p.userId === currentUser.id)
+    : undefined;
+  const mySeatZone = getSeatZoneLabel(myPresence?.seatId);
+  const seatedCount = presences.filter((p) => Boolean(p.seatId)).length;
+
   const handleLeaveRoom = () => {
     if (socketRef.current?.connected) {
       socketRef.current.emit('room:leave', { roomId: activeRoom.id });
@@ -597,6 +665,35 @@ export function RoomPage() {
             state={pomodoroState}
             onControl={handlePomodoroControl}
           />
+
+          <Tooltip
+            content={
+              mySeatZone
+                ? `Đang ngồi: ${mySeatZone} (Sơ đồ âm thanh không gian)`
+                : 'Sơ đồ chỗ ngồi & Âm thanh không gian'
+            }
+          >
+            <button
+              type="button"
+              onClick={() => setSeatMapOpen(true)}
+              aria-label="Mở sơ đồ chỗ ngồi không gian"
+              className="relative inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <Armchair className="h-3.5 w-3.5 text-white/75" />
+              <span className="hidden md:inline font-medium">
+                {mySeatZone ?? 'Chỗ ngồi'}
+              </span>
+              {seatedCount > 0 && (
+                <span className="font-mono text-[11px] text-white/65">{seatedCount}/8</span>
+              )}
+              {myPresence?.seatId && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                />
+              )}
+            </button>
+          </Tooltip>
 
           <Tooltip content="Thành viên & kiểm duyệt">
             <button
@@ -700,8 +797,11 @@ export function RoomPage() {
           isHost={activeIsHost}
           zenMode={zenMode}
           lyricsOpen={focusLyricsOpen}
+          isPipSupported={isPipSupported}
+          isPipOpen={isPipOpen}
           onToggleZenMode={() => setZenMode((v) => !v)}
           onToggleLyrics={() => setFocusLyricsOpen((v) => !v)}
+          onTogglePip={() => void toggleCompanion()}
           onHostSync={handleHostSync}
           onSkip={handleSkipTrack}
           onResync={handleResync}
@@ -785,6 +885,54 @@ export function RoomPage() {
 
       <CreateRoomModal open={createOpen} onOpenChange={setCreateOpen} />
 
+      {/* Always-on-Top Ambient Desk Companion via Document Picture-in-Picture Portal */}
+      {pipContainer &&
+        createPortal(
+          <DeskCompanionWidget
+            roomTitle={activeRoom.title}
+            participantCount={activeParticipants.length}
+            currentTrack={currentTrack}
+            artworkUrl={resolvedArtworkUrl}
+            isPlaying={isPlayingVisual}
+            isHost={activeIsHost}
+            pomodoroState={pomodoroState}
+            mySeatZone={mySeatZone}
+            myActivity={myPresence?.activity ?? null}
+            onTogglePlay={handleCompanionTogglePlay}
+            onSkip={handleSkipTrack}
+            onSelectActivity={handleSelectActivity}
+            onReact={handleReact}
+            onFocusMainTab={() => window.focus()}
+          />,
+          pipContainer,
+        )}
+
+      {/* Spatial Seat Map & Activity Status Dialog */}
+      <Dialog open={seatMapOpen} onOpenChange={setSeatMapOpen} className="max-w-3xl">
+        <DialogContent
+          onClose={() => setSeatMapOpen(false)}
+          className="rounded-2xl border-white/10 bg-[#0c0d14]/88 backdrop-blur-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-white">
+              <Armchair className="h-5 w-5 text-white/80" />
+              Sơ đồ chỗ ngồi &amp; Âm thanh không gian
+            </DialogTitle>
+            <DialogDescription className="text-white/50">
+              Chọn góc ngồi yêu thích để định vị âm thanh nền 3D theo tai trái/phải và chia sẻ trạng
+              thái cùng mọi người trong phòng.
+            </DialogDescription>
+          </DialogHeader>
+
+          <SeatMapPanel
+            presences={presences}
+            currentUserId={currentUser?.id}
+            onSelectSeat={handleSelectSeat}
+            onSelectActivity={handleSelectActivity}
+          />
+        </DialogContent>
+      </Dialog>
+
       {reportTarget && (
         <ReportModal
           open={Boolean(reportTarget)}
@@ -815,6 +963,9 @@ export function RoomPage() {
           <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
             {activeParticipants.map((p) => {
               const isSelf = p.userId === currentUser?.id;
+              const memberPresence = presences.find((pr) => pr.userId === p.userId);
+              const activityMeta = getActivityBadgeMeta(memberPresence?.activity);
+              const seatZone = getSeatZoneLabel(memberPresence?.seatId);
               return (
                 <div
                   key={p.id}
@@ -835,6 +986,16 @@ export function RoomPage() {
                         {isSelf && <Badge variant="outline">Bạn</Badge>}
                         {p.isMuted && <Badge variant="danger">Muted</Badge>}
                       </p>
+                      {(seatZone || activityMeta) && (
+                        <p className="mt-0.5 truncate text-[11px] text-white/45">
+                          {[
+                            seatZone ? `📍 ${seatZone}` : null,
+                            activityMeta ? `${activityMeta.emoji} ${activityMeta.label}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' • ')}
+                        </p>
+                      )}
                     </div>
                   </div>
 
