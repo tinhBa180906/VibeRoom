@@ -2,12 +2,14 @@ import { env } from '../../config/env';
 import { messageRepository } from '../../repositories/message.repository';
 import { queueRepository } from '../../repositories/queue.repository';
 import { roomRepository } from '../../repositories/room.repository';
+import { CircularQueueService } from '../../services/circularQueue.service';
 import { RoomStateStore } from '../state.store';
 import {
   AppServer,
   AppSocket,
   emitSocketError,
   PlaybackState,
+  playerAdvanceSchema,
   playerErrorSchema,
   playerResyncSchema,
   playerSyncSchema,
@@ -18,8 +20,9 @@ export function registerPlayerHandlers(
   io: AppServer,
   socket: AppSocket,
   store: RoomStateStore,
+  circularService = new CircularQueueService(queueRepository, store),
 ): void {
-  // BR-01: Host-only playback sync
+  // BR-01: Host-only playback sync (Play / Pause / Seek)
   socket.on('player:sync', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = playerSyncSchema.safeParse(rawPayload);
@@ -64,6 +67,63 @@ export function registerPlayerHandlers(
     }
   });
 
+  // Circular FIFO Advance: Track Ended or Host Skip -> push current to tail, play head
+  const handleCircularAdvance = async (
+    reason: 'ENDED' | 'SKIP',
+    rawPayload: unknown,
+    ack?: SocketAck,
+  ) => {
+    try {
+      const parsed = playerAdvanceSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        emitSocketError(socket, 'VALIDATION_ERROR', 'Dữ liệu chuyển bài không hợp lệ', ack);
+        return;
+      }
+
+      const { roomId, trackId } = parsed.data;
+      const room = await roomRepository.findById(roomId);
+
+      if (!room || room.status !== 'ACTIVE') {
+        emitSocketError(socket, 'ROOM_NOT_FOUND', 'Phòng không tồn tại hoặc đã đóng', ack);
+        return;
+      }
+
+      if (room.hostId !== socket.data.user.id) {
+        emitSocketError(
+          socket,
+          'HOST_ONLY',
+          'Chỉ Chủ phòng mới có quyền chuyển bài hát',
+          ack,
+        );
+        return;
+      }
+
+      const result = await circularService.advanceCircularQueue(roomId, {
+        reason,
+        expectedTrackId: trackId ?? null,
+      });
+
+      if (result.rotated) {
+        io.to(roomId).emit('queue:updated', { roomId, items: result.items });
+        io.to(roomId).emit('player:state_updated', result.playbackState);
+      }
+
+      if (typeof ack === 'function') {
+        ack({ ok: true, data: result });
+      }
+    } catch {
+      emitSocketError(socket, 'INTERNAL_ERROR', 'Lỗi khi xoay vòng hàng chờ nhạc', ack);
+    }
+  };
+
+  socket.on('player:ended', (rawPayload: unknown, ack?: SocketAck) =>
+    void handleCircularAdvance('ENDED', rawPayload, ack),
+  );
+
+  socket.on('player:skip', (rawPayload: unknown, ack?: SocketAck) =>
+    void handleCircularAdvance('SKIP', rawPayload, ack),
+  );
+
   // Listener requests latest sync state
   socket.on('player:resync', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
@@ -84,7 +144,7 @@ export function registerPlayerHandlers(
     }
   });
 
-  // BR-08: Track playback error -> mark ERROR, notify chat, auto-skip after 3s
+  // BR-08: Track playback error -> mark ERROR (do NOT rotate broken track), auto-skip after 3s
   socket.on('player:error', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = playerErrorSchema.safeParse(rawPayload);
@@ -102,7 +162,12 @@ export function registerPlayerHandlers(
 
       const item = await queueRepository.findById(queueItemId);
       if (!item || item.roomId !== roomId) {
-        emitSocketError(socket, 'QUEUE_ITEM_NOT_FOUND', 'Không tìm thấy bài hát trong hàng chờ', ack);
+        emitSocketError(
+          socket,
+          'QUEUE_ITEM_NOT_FOUND',
+          'Không tìm thấy bài hát trong hàng chờ',
+          ack,
+        );
         return;
       }
 

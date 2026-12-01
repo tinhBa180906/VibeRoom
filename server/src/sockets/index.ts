@@ -1,6 +1,8 @@
 import { Server as HttpServer } from 'http';
 import { Server } from 'socket.io';
 import { isOriginAllowed } from '../config/env';
+import { queueRepository } from '../repositories/queue.repository';
+import { CircularQueueService } from '../services/circularQueue.service';
 import { socketAuthMiddleware } from './auth.middleware';
 import { registerChatHandlers } from './handlers/chat.handler';
 import { registerModerationHandlers } from './handlers/moderation.handler';
@@ -33,10 +35,12 @@ export function createSocketServer(
     void socketAuthMiddleware(socket as AppSocket, next);
   });
 
+  const sharedCircularQueue = new CircularQueueService(queueRepository, customStore);
+
   io.on('connection', (socket: AppSocket) => {
     registerRoomHandlers(io, socket, customStore);
-    registerPlayerHandlers(io, socket, customStore);
-    registerQueueHandlers(io, socket);
+    registerPlayerHandlers(io, socket, customStore, sharedCircularQueue);
+    registerQueueHandlers(io, socket, customStore, sharedCircularQueue);
     registerChatHandlers(io, socket, customStore);
     registerPomodoroHandlers(io, socket, customStore);
     registerModerationHandlers(io, socket, customStore);

@@ -11,11 +11,12 @@ import {
   Loader2,
   Music,
   Plus,
+  Repeat,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
-import { Badge, Button, ScrollArea } from '@/components/ui';
+import { Badge, Button, ScrollArea, Tooltip } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { presetService } from '@/services/preset.service';
 import {
@@ -98,7 +99,10 @@ export function QueueList({
   const [presetGenre, setPresetGenre] = useState<string>('Tất cả');
   const [failedThumbIds, setFailedThumbIds] = useState<Set<string>>(() => new Set());
   const [recentlyAddedIds, setRecentlyAddedIds] = useState<Set<string>>(() => new Set());
+  const [queueToast, setQueueToast] = useState<string | null>(null);
+
   const addedTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const queueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const trimmedInput = inputValue.trim();
   const isDirectUrl = /^https?:\/\//i.test(trimmedInput);
@@ -109,8 +113,19 @@ export function QueueList({
     return () => {
       for (const t of timers) clearTimeout(t);
       timers.clear();
+      if (queueToastTimerRef.current) clearTimeout(queueToastTimerRef.current);
     };
   }, []);
+
+  const showAddedFeedback = () => {
+    const msg =
+      items.length === 0
+        ? 'Đã thêm & phát ngay bài hát đầu tiên'
+        : 'Đã xếp bài hát vào cuối hàng chờ';
+    setQueueToast(msg);
+    if (queueToastTimerRef.current) clearTimeout(queueToastTimerRef.current);
+    queueToastTimerRef.current = setTimeout(() => setQueueToast(null), 2200);
+  };
 
   // Debounce 450ms for text search queries
   useEffect(() => {
@@ -175,12 +190,12 @@ export function QueueList({
     if (!trimmedInput) return;
     if (isDirectUrl) {
       onAddTrack(trimmedInput);
+      showAddedFeedback();
       setInputValue('');
       setDebouncedKeyword('');
       setView('queue');
       return;
     }
-    // Pressing Enter while typing a keyword triggers immediate search without waiting 450ms
     if (trimmedInput.length >= 2) {
       setDebouncedKeyword(trimmedInput);
     }
@@ -189,6 +204,7 @@ export function QueueList({
   const handleAddSearchResult = (item: UnifiedTrackSearchItemDto) => {
     if (recentlyAddedIds.has(item.id)) return;
     markRecentlyAdded(item.id);
+    showAddedFeedback();
     onAddTrack(item.trackUrl, {
       trackTitle: item.title,
       thumbnailUrl: item.thumbnailUrl,
@@ -196,7 +212,9 @@ export function QueueList({
     });
   };
 
-  const waitingItems = items.filter((i) => i.status === 'WAITING');
+  // Preserve 100% strict FIFO order returned from Backend (never re-sort by upvotes)
+  const playingItem = items.find((i) => i.status === 'PLAYING') ?? null;
+  const waitingItems = items.filter((i) => i.id !== playingItem?.id);
 
   const handleMove = (itemId: string, direction: -1 | 1) => {
     const idx = waitingItems.findIndex((i) => i.id === itemId);
@@ -308,7 +326,7 @@ export function QueueList({
                     : 'text-white/55 hover:text-white',
                 )}
               >
-                Đang chờ ({items.length})
+                Hàng chờ ({items.length})
               </button>
               <button
                 type="button"
@@ -324,7 +342,20 @@ export function QueueList({
                 Kho nhạc mẫu
               </button>
             </div>
-            <span className="text-[10px] text-white/40">Max 3 bài/người</span>
+
+            <Tooltip side="bottom" align="end" content="Tối đa 3 bài đang chờ mỗi thành viên">
+              <span className="inline-flex items-center gap-1 text-[10px] text-white/45">
+                <Repeat className="h-3 w-3 text-white/55" />
+                <span>Xoay vòng</span>
+              </span>
+            </Tooltip>
+          </div>
+        )}
+
+        {queueToast && !errorMessage && (
+          <div className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 py-1.5 text-[11px] text-white/85">
+            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <span>{queueToast}</span>
           </div>
         )}
 
@@ -339,7 +370,7 @@ export function QueueList({
         )}
       </div>
 
-      {/* Body View: Unified Live Search Results OR Presets OR Room Queue */}
+      {/* Body View: Unified Live Search Results OR Presets OR Circular Room Queue */}
       {isKeywordMode ? (
         <ScrollArea className="flex-1 p-3 space-y-2">
           {isWaitingSearch ? (
@@ -427,7 +458,7 @@ export function QueueList({
                     type="button"
                     disabled={isAdded}
                     onClick={() => handleAddSearchResult(track)}
-                    aria-label={isAdded ? 'Đã thêm vào hàng chờ' : `Thêm ${track.title} vào hàng chờ`}
+                    aria-label={isAdded ? 'Đã thêm vào cuối hàng chờ' : `Thêm ${track.title} vào cuối hàng chờ`}
                     className={cn(
                       'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 cursor-pointer',
                       isAdded
@@ -495,6 +526,7 @@ export function QueueList({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
+                      showAddedFeedback();
                       onAddTrack(preset.trackUrl, {
                         trackTitle: preset.title,
                         thumbnailUrl: preset.thumbnailUrl,
@@ -512,7 +544,7 @@ export function QueueList({
           </ScrollArea>
         </div>
       ) : (
-        <ScrollArea className="flex-1 p-3 space-y-2">
+        <ScrollArea className="flex-1 p-3 space-y-3">
           {items.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/[0.1] bg-white/[0.02] p-6 text-center space-y-2 text-xs text-white/50">
               <p>
@@ -530,129 +562,248 @@ export function QueueList({
               </Button>
             </div>
           ) : (
-            items.map((item) => {
-              const isPlaying = item.status === 'PLAYING';
-              const hasUpvoted = Boolean(
-                currentUserId && item.votes?.some((v) => v.userId === currentUserId),
-              );
-              const waitingIndex = waitingItems.findIndex((w) => w.id === item.id);
+            <>
+              {/* Active Now-Playing Track at Top */}
+              {playingItem && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between px-0.5 text-[10.5px] font-medium text-white/50">
+                    <span className="inline-flex items-center gap-1.5 text-white/80">
+                      <span className="inline-flex h-2.5 items-end gap-[1.5px]" aria-hidden="true">
+                        <span className="h-2 w-[1.5px] rounded-full bg-white animate-eq-bar" />
+                        <span
+                          style={{ animationDelay: '0.18s' }}
+                          className="h-2.5 w-[1.5px] rounded-full bg-white animate-eq-bar"
+                        />
+                        <span
+                          style={{ animationDelay: '0.35s' }}
+                          className="h-1.5 w-[1.5px] rounded-full bg-white animate-eq-bar"
+                        />
+                      </span>
+                      Đang phát hiện tại
+                    </span>
 
-              const thumbUrl = resolveQueueThumbUrl(item, failedThumbIds.has(item.id));
-              const formattedDur = item.durationSec !== 180 ? formatDuration(item.durationSec) : null;
-
-              return (
-                <div
-                  key={item.id}
-                  className={cn(
-                    'group flex items-start gap-2.5 rounded-xl border p-2.5 transition-colors',
-                    isPlaying
-                      ? 'border-white/25 bg-white/[0.09]'
-                      : 'border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.06]',
-                  )}
-                >
-                  <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
-                    {thumbUrl ? (
-                      <img
-                        src={thumbUrl}
-                        alt={item.trackTitle}
-                        onLoad={(e) => {
-                          if (
-                            e.currentTarget.naturalWidth <= 120 &&
-                            thumbUrl.includes('/maxresdefault.jpg')
-                          ) {
-                            markThumbFallback(item.id);
-                          }
-                        }}
-                        onError={() => markThumbFallback(item.id)}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <Music
-                        className={cn(
-                          'h-4 w-4',
-                          isPlaying ? 'text-white' : 'text-white/50',
-                        )}
-                      />
+                    {waitingItems.length === 0 && (
+                      <span className="inline-flex items-center gap-1 text-[10px] text-white/40">
+                        <Repeat className="h-2.5 w-2.5" />
+                        Tự lặp lại bài này
+                      </span>
                     )}
                   </div>
 
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      {isPlaying && (
-                        <span className="rounded-full bg-white px-1.5 py-0 text-[9.5px] font-semibold text-zinc-950">
-                          Đang phát
-                        </span>
-                      )}
-                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                        {item.sourceType}
-                      </Badge>
-                    </div>
-                    <p className="truncate text-xs font-medium text-text-primary">
-                      {item.trackTitle}
-                    </p>
-                    <div className="flex items-center gap-2 text-[11px] text-text-muted">
-                      <span className="truncate">Bởi @{item.user?.username ?? 'member'}</span>
-                      {formattedDur && (
-                        <>
-                          <span>•</span>
-                          <span className="font-mono tabular-nums">{formattedDur}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                  {(() => {
+                    const thumbUrl = resolveQueueThumbUrl(
+                      playingItem,
+                      failedThumbIds.has(playingItem.id),
+                    );
+                    const formattedDur =
+                      playingItem.durationSec !== 180
+                        ? formatDuration(playingItem.durationSec)
+                        : null;
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    {!isPlaying && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleUpvote(item.id)}
-                        aria-label="Upvote bài hát"
+                    return (
+                      <div className="flex items-center gap-2.5 rounded-xl border border-white/25 bg-white/[0.09] p-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.3)]">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/15">
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={playingItem.trackTitle}
+                              onLoad={(e) => {
+                                if (
+                                  e.currentTarget.naturalWidth <= 120 &&
+                                  thumbUrl.includes('/maxresdefault.jpg')
+                                ) {
+                                  markThumbFallback(playingItem.id);
+                                }
+                              }}
+                              onError={() => markThumbFallback(playingItem.id)}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <Music className="h-4 w-4 text-white" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="truncate text-xs font-semibold text-white">
+                            {playingItem.trackTitle}
+                          </p>
+                          <div className="flex items-center gap-1.5 text-[10.5px] text-white/55">
+                            <span className="truncate">
+                              @{playingItem.user?.username ?? 'member'}
+                            </span>
+                            <span>·</span>
+                            <span>{playingItem.sourceType}</span>
+                            {formattedDur && (
+                              <>
+                                <span>·</span>
+                                <span className="font-mono tabular-nums">{formattedDur}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {isHost && (
+                          <Tooltip side="left" content="Xóa bài này khỏi vòng xoay">
+                            <button
+                              type="button"
+                              onClick={() => onRemoveTrack(playingItem.id)}
+                              aria-label="Xóa bài đang phát"
+                              className="rounded-md p-1.5 text-white/45 hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </Tooltip>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* Upcoming Rotating FIFO Queue */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-0.5 text-[10.5px] text-white/45">
+                  <span className="font-medium text-white/65">
+                    Tiếp theo ({waitingItems.length})
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] text-white/40">
+                    <Repeat className="h-2.5 w-2.5" />
+                    Tự xoay vòng · Phát xong xếp cuối
+                  </span>
+                </div>
+
+                {waitingItems.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/[0.08] bg-white/[0.015] px-3 py-4 text-center text-[11px] text-white/40">
+                    Chưa có bài kế tiếp — bài đang phát sẽ tự xoay vòng phát lại khi kết thúc.
+                  </div>
+                ) : (
+                  waitingItems.map((item, waitingIdx) => {
+                    const isUpNext = waitingIdx === 0;
+                    const orderBadge = String(waitingIdx + 1).padStart(2, '0');
+                    const hasUpvoted = Boolean(
+                      currentUserId && item.votes?.some((v) => v.userId === currentUserId),
+                    );
+                    const thumbUrl = resolveQueueThumbUrl(item, failedThumbIds.has(item.id));
+                    const formattedDur =
+                      item.durationSec !== 180 ? formatDuration(item.durationSec) : null;
+
+                    return (
+                      <div
+                        key={item.id}
                         className={cn(
-                          'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-mono transition-colors cursor-pointer',
-                          hasUpvoted
-                            ? 'border-white/35 bg-white/[0.14] text-white'
-                            : 'border-white/10 bg-white/[0.04] text-white/60 hover:text-white',
+                          'group flex items-center gap-2 rounded-xl border p-2 transition-colors',
+                          isUpNext
+                            ? 'border-white/15 bg-white/[0.05] hover:bg-white/[0.07]'
+                            : 'border-white/[0.06] bg-white/[0.025] hover:bg-white/[0.05]',
                         )}
                       >
-                        <ArrowBigUp className={cn('h-3.5 w-3.5', hasUpvoted && 'fill-white')} />
-                        {item.upvotesCount}
-                      </button>
-                    )}
+                        {/* Strict FIFO Order Number (01, 02, 03...) */}
+                        <span
+                          className={cn(
+                            'w-5 shrink-0 text-center font-mono tabular-nums text-[11px]',
+                            isUpNext ? 'font-semibold text-white/85' : 'text-white/35',
+                          )}
+                        >
+                          {orderBadge}
+                        </span>
 
-                    {isHost && !isPlaying && (
-                      <div className="flex items-center">
-                        <button
-                          type="button"
-                          disabled={waitingIndex <= 0}
-                          onClick={() => handleMove(item.id, -1)}
-                          aria-label="Đẩy bài lên"
-                          className="rounded p-1 text-text-subtle hover:text-text-primary disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={waitingIndex < 0 || waitingIndex >= waitingItems.length - 1}
-                          onClick={() => handleMove(item.id, 1)}
-                          aria-label="Đẩy bài xuống"
-                          className="rounded p-1 text-text-subtle hover:text-text-primary disabled:opacity-30 cursor-pointer"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveTrack(item.id)}
-                          aria-label="Xóa khỏi hàng chờ"
-                          className="rounded-md p-1 text-text-subtle hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={item.trackTitle}
+                              onLoad={(e) => {
+                                if (
+                                  e.currentTarget.naturalWidth <= 120 &&
+                                  thumbUrl.includes('/maxresdefault.jpg')
+                                ) {
+                                  markThumbFallback(item.id);
+                                }
+                              }}
+                              onError={() => markThumbFallback(item.id)}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <Music className="h-4 w-4 text-white/45" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {isUpNext && (
+                              <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.08] px-1.5 py-0 text-[9px] font-medium text-white/85">
+                                Phát tiếp theo
+                              </span>
+                            )}
+                            <p className="truncate text-xs font-medium text-white/90">
+                              {item.trackTitle}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 text-[10.5px] text-white/45">
+                            <span className="truncate">@{item.user?.username ?? 'member'}</span>
+                            {formattedDur && (
+                              <>
+                                <span>·</span>
+                                <span className="font-mono tabular-nums">{formattedDur}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onToggleUpvote(item.id)}
+                            aria-label="Thả tim bài hát"
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-mono transition-colors cursor-pointer',
+                              hasUpvoted
+                                ? 'border-white/35 bg-white/[0.14] text-white'
+                                : 'border-white/10 bg-white/[0.04] text-white/55 hover:text-white',
+                            )}
+                          >
+                            <ArrowBigUp className={cn('h-3.5 w-3.5', hasUpvoted && 'fill-white')} />
+                            {item.upvotesCount}
+                          </button>
+
+                          {isHost && (
+                            <div className="flex items-center">
+                              <button
+                                type="button"
+                                disabled={waitingIdx <= 0}
+                                onClick={() => handleMove(item.id, -1)}
+                                aria-label="Đẩy bài lên"
+                                className="rounded p-1 text-white/40 hover:text-white disabled:opacity-25 cursor-pointer"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={waitingIdx >= waitingItems.length - 1}
+                                onClick={() => handleMove(item.id, 1)}
+                                aria-label="Đẩy bài xuống"
+                                className="rounded p-1 text-white/40 hover:text-white disabled:opacity-25 cursor-pointer"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveTrack(item.id)}
+                                aria-label="Xóa khỏi vòng xoay"
+                                className="rounded-md p-1 text-white/40 hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })
+                    );
+                  })
+                )}
+              </div>
+            </>
           )}
         </ScrollArea>
       )}

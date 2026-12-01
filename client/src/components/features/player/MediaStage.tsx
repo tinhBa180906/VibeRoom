@@ -46,6 +46,7 @@ export interface MediaStageProps {
   onTogglePip?: () => void;
   onHostSync: (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => void;
   onSkip: () => void;
+  onTrackEnded?: (trackId: string) => void;
   onResync: () => void;
   onTrackError: (queueItemId: string, errorCode: string | number) => void;
 }
@@ -110,6 +111,7 @@ export function MediaStage({
   onTogglePip,
   onHostSync,
   onSkip,
+  onTrackEnded,
   onResync,
   onTrackError,
 }: MediaStageProps) {
@@ -122,6 +124,7 @@ export function MediaStage({
   const shieldNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHandledSyncTsRef = useRef<number>(0);
   const lastAutoSeekAtRef = useRef<number>(0);
+  const lastEndedCycleKeyRef = useRef<string | null>(null);
 
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(currentTrack?.durationSec ?? 0);
@@ -185,10 +188,32 @@ export function MediaStage({
     };
   }, [effectivePlaying, currentTrackId]);
 
-  // Drift-compensated sync for Listener (<= 1.5s, with 2000ms cooldown)
+  // Drift-compensated sync for Listener + Single-track Circular Loop restart for Host
   useEffect(() => {
-    if (isHost || !currentTrackId) return;
+    if (!currentTrackId) return;
     if (playbackState.serverTimestamp === lastHandledSyncTsRef.current) return;
+
+    if (isHost) {
+      lastHandledSyncTsRef.current = playbackState.serverTimestamp;
+      // When server loops a single-track room back to 0:00, restart media cleanly
+      if (
+        playbackState.trackId === currentTrackId &&
+        playbackState.status === 'PLAYING' &&
+        playbackState.position === 0
+      ) {
+        positionRef.current = 0;
+        if (isSoundCloud) {
+          scBridgeRef.current?.seekTo(0);
+        } else if (ytPlayerRef.current) {
+          const el = ytPlayerRef.current;
+          if (el.ended || el.currentTime > 1.5) {
+            el.currentTime = 0;
+            void el.play?.().catch(() => undefined);
+          }
+        }
+      }
+      return;
+    }
 
     const now = Date.now();
     if (now - lastAutoSeekAtRef.current < AUTO_SEEK_COOLDOWN_MS) {
@@ -220,6 +245,7 @@ export function MediaStage({
     }
   }, [
     playbackState.serverTimestamp,
+    playbackState.trackId,
     playbackState.position,
     playbackState.status,
     isHost,
@@ -322,6 +348,19 @@ export function MediaStage({
     onResync();
   };
 
+  const handleMediaEnded = () => {
+    if (!isHost || !currentTrack) return;
+    const cycleKey = `${currentTrack.id}::${playbackState.serverTimestamp}`;
+    if (lastEndedCycleKeyRef.current === cycleKey) return;
+    lastEndedCycleKeyRef.current = cycleKey;
+
+    if (onTrackEnded) {
+      onTrackEnded(currentTrack.id);
+    } else {
+      onSkip();
+    }
+  };
+
   const controlDisabledTip = 'Chỉ Chủ phòng mới có quyền điều khiển';
   const showAutoplayBanner = !isHost && !audioUnlocked && isPlaying;
   const displayDuration = duration > 0 ? duration : (currentTrack?.durationSec ?? 0);
@@ -402,9 +441,7 @@ export function MediaStage({
                   setDuration(sec);
                   usePlayerClockStore.getState().setProgress(positionRef.current, sec);
                 }}
-                onEnded={() => {
-                  if (isHost) onSkip();
-                }}
+                onEnded={handleMediaEnded}
                 onError={() => {
                   if (isHost && currentTrack) {
                     onTrackError(currentTrack.id, 'SOUNDCLOUD_WIDGET_ERROR');
@@ -486,9 +523,7 @@ export function MediaStage({
                       usePlayerClockStore.getState().setProgress(positionRef.current, el.duration);
                     }
                   }}
-                  onEnded={() => {
-                    if (isHost) onSkip();
-                  }}
+                  onEnded={handleMediaEnded}
                   onError={(e) => {
                     if (isHost && currentTrack) {
                       const code = e.currentTarget?.error?.code ?? 'YOUTUBE_MEDIA_ERROR';

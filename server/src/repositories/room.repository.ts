@@ -21,7 +21,7 @@ export const ROOM_WITH_DETAILS_INCLUDE = {
     orderBy: [
       { status: 'desc' },
       { orderIndex: 'asc' },
-      { upvotesCount: 'desc' },
+      { id: 'asc' },
     ],
     take: 5,
     select: {

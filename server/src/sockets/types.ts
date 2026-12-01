@@ -106,6 +106,11 @@ export const playerErrorSchema = z.object({
   errorCode: z.union([z.string(), z.number()]),
 });
 
+export const playerAdvanceSchema = z.object({
+  roomId: z.string().uuid(),
+  trackId: z.string().uuid().optional().nullable(),
+});
+
 export const queueAddSchema = z.object({
   roomId: z.string().uuid(),
   trackUrl: z.string().trim().url('Đường dẫn bài hát không hợp lệ').max(2048),

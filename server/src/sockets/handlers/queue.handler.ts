@@ -1,5 +1,6 @@
 import { queueRepository } from '../../repositories/queue.repository';
 import { roomRepository } from '../../repositories/room.repository';
+import { CircularQueueService } from '../../services/circularQueue.service';
 import {
   buildYouTubeMaxResThumbnail,
   detectTrackSource,
@@ -7,6 +8,7 @@ import {
   trackMetadataService,
   upgradeSoundCloudArtwork,
 } from '../../services/trackMetadata.service';
+import { RoomStateStore, stateStore } from '../state.store';
 import {
   AppServer,
   AppSocket,
@@ -21,8 +23,13 @@ import {
 
 const MAX_WAITING_TRACKS_PER_USER = 3;
 
-export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
-  // Add track to collaborative queue (BR-03: max 3 WAITING per user)
+export function registerQueueHandlers(
+  io: AppServer,
+  socket: AppSocket,
+  store: RoomStateStore = stateStore,
+  circularService = new CircularQueueService(queueRepository, store),
+): void {
+  // Add track to circular FIFO queue (BR-03: max 3 WAITING per user)
   socket.on('queue:add', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = queueAddSchema.safeParse(rawPayload);
@@ -78,11 +85,8 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
         (sourceType === 'YOUTUBE' ? 'YouTube Track' : 'SoundCloud Track');
       let finalThumb: string | null = providedThumb ?? null;
       let finalDuration = providedDuration ?? 180;
-      let orderIndex: number;
 
       if (sanitizedProvidedTitle.length > 0) {
-        // Fast path for 1-click search addition: skip redundant external oEmbed lookup
-        orderIndex = await queueRepository.getNextOrderIndex(roomId);
         if (!finalThumb && sourceType === 'YOUTUBE') {
           const ytId = extractYouTubeVideoId(trackUrl);
           if (ytId) finalThumb = buildYouTubeMaxResThumbnail(ytId);
@@ -90,11 +94,7 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
           finalThumb = upgradeSoundCloudArtwork(finalThumb);
         }
       } else {
-        const [resolved, nextIdx] = await Promise.all([
-          trackMetadataService.resolveTrackMetadata(trackUrl),
-          queueRepository.getNextOrderIndex(roomId),
-        ]);
-        orderIndex = nextIdx;
+        const resolved = await trackMetadataService.resolveTrackMetadata(trackUrl);
         if (resolved) {
           finalSource = resolved.sourceType;
           finalUrl = resolved.canonicalUrl;
@@ -104,7 +104,7 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
         }
       }
 
-      const added = await queueRepository.addItem({
+      const { added, items, playbackUpdated } = await circularService.addTrack({
         roomId,
         addedBy: userId,
         sourceType: finalSource,
@@ -112,22 +112,22 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
         trackTitle: finalTitle,
         thumbnailUrl: finalThumb,
         durationSec: finalDuration,
-        status: 'WAITING',
-        orderIndex,
       });
 
-      const items = await queueRepository.listByRoom(roomId);
       io.to(roomId).emit('queue:updated', { roomId, items });
+      if (playbackUpdated) {
+        io.to(roomId).emit('player:state_updated', playbackUpdated);
+      }
 
       if (typeof ack === 'function') {
-        ack({ ok: true, data: { item: added, items } });
+        ack({ ok: true, data: { item: added, items, playbackState: playbackUpdated } });
       }
     } catch {
       emitSocketError(socket, 'INTERNAL_ERROR', 'Lỗi khi thêm bài hát vào hàng chờ', ack);
     }
   });
 
-  // Toggle upvote using QueueVote table
+  // Toggle upvote (preserves strict FIFO orderIndex, only updates visual upvotesCount)
   socket.on('queue:upvote', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = queueUpvoteSchema.safeParse(rawPayload);
@@ -155,7 +155,7 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
     }
   });
 
-  // Host-only reorder (BR-01)
+  // Host-only manual reorder (BR-01)
   socket.on('queue:reorder', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = queueReorderSchema.safeParse(rawPayload);
@@ -188,7 +188,7 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
     }
   });
 
-  // Host-only remove (BR-01)
+  // Host-only permanent removal (BR-01) — if active track removed, promotes next FIFO head
   socket.on('queue:remove', async (rawPayload: unknown, ack?: SocketAck) => {
     try {
       const parsed = queueRemoveSchema.safeParse(rawPayload);
@@ -205,16 +205,23 @@ export function registerQueueHandlers(io: AppServer, socket: AppSocket): void {
       }
 
       if (room.hostId !== socket.data.user.id) {
-        emitSocketError(socket, 'HOST_ONLY', 'Chỉ Chủ phòng mới có quyền xóa bài khỏi hàng chờ', ack);
+        emitSocketError(
+          socket,
+          'HOST_ONLY',
+          'Chỉ Chủ phòng mới có quyền xóa bài khỏi hàng chờ',
+          ack,
+        );
         return;
       }
 
-      await queueRepository.removeItem(roomId, queueItemId);
-      const items = await queueRepository.listByRoom(roomId);
+      const { items, playbackUpdated } = await circularService.removeTrack(roomId, queueItemId);
       io.to(roomId).emit('queue:updated', { roomId, items });
+      if (playbackUpdated) {
+        io.to(roomId).emit('player:state_updated', playbackUpdated);
+      }
 
       if (typeof ack === 'function') {
-        ack({ ok: true, data: { items } });
+        ack({ ok: true, data: { items, playbackState: playbackUpdated } });
       }
     } catch {
       emitSocketError(socket, 'INTERNAL_ERROR', 'Lỗi khi xóa bài hát khỏi hàng chờ', ack);

@@ -482,18 +482,19 @@ export function RoomPage() {
   };
 
   const handleSkipTrack = () => {
+    if (!activeIsHost || !currentTrack) return;
+    socketRef.current?.emit('player:skip', {
+      roomId: activeRoom.id,
+      trackId: currentTrack.id,
+    });
+  };
+
+  const handleTrackEnded = (endedTrackId: string) => {
     if (!activeIsHost) return;
-    const waiting = queueItems.filter(
-      (q) => q.status === 'WAITING' && q.id !== currentTrack?.id,
-    );
-    const nextTrack = waiting[0];
-    if (!nextTrack) {
-      if (currentTrack) {
-        handleHostSync(currentTrack.id, 'PAUSED', 0);
-      }
-      return;
-    }
-    handleHostSync(nextTrack.id, 'PLAYING', 0);
+    socketRef.current?.emit('player:ended', {
+      roomId: activeRoom.id,
+      trackId: endedTrackId,
+    });
   };
 
   const handleResync = () => {
@@ -837,6 +838,7 @@ export function RoomPage() {
           onTogglePip={() => void toggleCompanion()}
           onHostSync={handleHostSync}
           onSkip={handleSkipTrack}
+          onTrackEnded={handleTrackEnded}
           onResync={handleResync}
           onTrackError={handleTrackError}
         />
