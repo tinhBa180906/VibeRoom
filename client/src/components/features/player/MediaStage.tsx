@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactPlayer from 'react-player';
 import {
   Bookmark,
+  Crop,
   Disc3,
   Headphones,
   Image as ImageIcon,
@@ -28,6 +29,18 @@ import { cn } from '@/lib/utils';
 import { getApiErrorCode } from '@/services/api';
 import { savedTrackService } from '@/services/savedTrack.service';
 import { PlaybackState, RealtimeQueueItem } from '@/stores/roomStore';
+import {
+  ARTWORK_PRESET_LABELS,
+  ArtworkCropPreset,
+  clampArtworkRatio,
+  computeArtworkZoom,
+  getArtworkCandidates,
+  getInitialArtworkPreset,
+  getNextArtworkPreset,
+  isYouTubeHqFallbackUrl,
+  PRESET_RATIO_MAP,
+  saveArtworkPreset,
+} from '@/utils/artwork';
 import { FocusLyricsPanel } from './FocusLyricsPanel';
 import { SoundCloudAudioBridge, SoundCloudBridgeHandle } from './SoundCloudAudioBridge';
 import { WaveformScrubber } from './WaveformScrubber';
@@ -135,11 +148,20 @@ export function MediaStage({
   const [audioUnlocked, setAudioUnlocked] = useState(isHost);
   const [displayMode, setDisplayMode] = useState<'artwork' | 'video'>('artwork');
   const [ambientOpen, setAmbientOpen] = useState(false);
-  const [failedMaxResUrl, setFailedMaxResUrl] = useState<string | null>(null);
+  const [fallbackTrackUrl, setFallbackTrackUrl] = useState<string | null>(null);
+  const [loadedArtworkMeta, setLoadedArtworkMeta] = useState<{
+    url: string;
+    ratio: number;
+  } | null>(null);
+  const [presetOverride, setPresetOverride] = useState<{
+    trackUrl: string;
+    preset: ArtworkCropPreset;
+  } | null>(null);
   const [unveiledTrackId, setUnveiledTrackId] = useState<string | null>(null);
   const [shieldNotice, setShieldNotice] = useState<string | null>(null);
 
   const currentTrackId = currentTrack?.id ?? null;
+  const currentTrackUrl = currentTrack?.trackUrl ?? null;
   const isSoundCloud = currentTrack?.sourceType === 'SOUNDCLOUD';
   const isYouTube =
     currentTrack?.sourceType === 'YOUTUBE' ||
@@ -148,10 +170,48 @@ export function MediaStage({
   const effectivePlaying = isPlaying && (isHost || audioUnlocked);
   const isTrackSaved = Boolean(currentTrackId && savedTrackIds.has(currentTrackId));
 
-  const safeArtworkUrl =
-    resolvedArtworkUrl && failedMaxResUrl === resolvedArtworkUrl
-      ? resolvedArtworkUrl.replace('/maxresdefault.jpg', '/hqdefault.jpg')
-      : resolvedArtworkUrl;
+  const artworkCandidates = getArtworkCandidates(
+    currentTrackUrl,
+    resolvedArtworkUrl ?? currentTrack?.thumbnailUrl,
+    currentTrack?.sourceType,
+  );
+  const hasSwitchedToFallback = Boolean(
+    currentTrackUrl && fallbackTrackUrl === currentTrackUrl && artworkCandidates.fallback,
+  );
+  const safeArtworkUrl = hasSwitchedToFallback
+    ? artworkCandidates.fallback
+    : artworkCandidates.primary;
+  const isUsingHqFallback = hasSwitchedToFallback || isYouTubeHqFallbackUrl(safeArtworkUrl);
+
+  const activeCropPreset: ArtworkCropPreset =
+    currentTrack && currentTrackUrl
+      ? presetOverride?.trackUrl === currentTrackUrl
+        ? presetOverride.preset
+        : getInitialArtworkPreset(
+            currentTrackUrl,
+            currentTrack.sourceType,
+            currentTrack.trackTitle,
+            resolvedArtworkUrl ?? currentTrack.thumbnailUrl,
+          )
+      : 'auto';
+
+  const naturalArtworkRatio =
+    safeArtworkUrl && loadedArtworkMeta?.url === safeArtworkUrl
+      ? loadedArtworkMeta.ratio
+      : null;
+
+  const effectiveArtworkRatio =
+    activeCropPreset !== 'auto'
+      ? PRESET_RATIO_MAP[activeCropPreset]
+      : isUsingHqFallback
+        ? 16 / 9
+        : clampArtworkRatio(naturalArtworkRatio ?? (isSoundCloud ? 1 : 16 / 9));
+
+  const artworkZoom = computeArtworkZoom(
+    activeCropPreset,
+    effectiveArtworkRatio,
+    isUsingHqFallback,
+  );
 
   useEffect(() => {
     return () => {
@@ -371,9 +431,53 @@ export function MediaStage({
   const sourceDisplayLabel = isSoundCloud ? 'SoundCloud' : 'YouTube';
 
   const markArtworkFallback = () => {
-    if (resolvedArtworkUrl && failedMaxResUrl !== resolvedArtworkUrl) {
-      setFailedMaxResUrl(resolvedArtworkUrl);
+    if (
+      currentTrackUrl &&
+      artworkCandidates.fallback &&
+      fallbackTrackUrl !== currentTrackUrl
+    ) {
+      setFallbackTrackUrl(currentTrackUrl);
     }
+  };
+
+  const handleAuxiliaryArtworkLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    if (
+      !hasSwitchedToFallback &&
+      e.currentTarget.naturalWidth <= 120 &&
+      safeArtworkUrl?.includes('/maxresdefault.jpg')
+    ) {
+      markArtworkFallback();
+    }
+  };
+
+  const handlePrimaryArtworkLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = e.currentTarget;
+    if (
+      !hasSwitchedToFallback &&
+      naturalWidth <= 120 &&
+      safeArtworkUrl?.includes('/maxresdefault.jpg')
+    ) {
+      markArtworkFallback();
+      return;
+    }
+
+    if (safeArtworkUrl && naturalWidth > 0 && naturalHeight > 0) {
+      const measuredRatio = naturalWidth / naturalHeight;
+      if (
+        loadedArtworkMeta?.url !== safeArtworkUrl ||
+        Math.abs(loadedArtworkMeta.ratio - measuredRatio) > 0.005
+      ) {
+        setLoadedArtworkMeta({ url: safeArtworkUrl, ratio: measuredRatio });
+      }
+    }
+  };
+
+  const handleCycleCropPreset = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (!currentTrackUrl) return;
+    const nextPreset = getNextArtworkPreset(activeCropPreset);
+    saveArtworkPreset(currentTrackUrl, nextPreset);
+    setPresetOverride({ trackUrl: currentTrackUrl, preset: nextPreset });
   };
 
   return (
@@ -394,14 +498,7 @@ export function MediaStage({
               src={safeArtworkUrl}
               alt=""
               aria-hidden="true"
-              onLoad={(e) => {
-                if (
-                  e.currentTarget.naturalWidth <= 120 &&
-                  resolvedArtworkUrl?.includes('/maxresdefault.jpg')
-                ) {
-                  markArtworkFallback();
-                }
-              }}
+              onLoad={handleAuxiliaryArtworkLoad}
               onError={markArtworkFallback}
               className={cn(
                 'pointer-events-none select-none absolute -inset-10 h-[calc(100%+5rem)] w-[calc(100%+5rem)] rounded-3xl object-cover',
@@ -547,16 +644,12 @@ export function MediaStage({
                   <img
                     src={safeArtworkUrl}
                     alt=""
-                    onLoad={(e) => {
-                      if (
-                        e.currentTarget.naturalWidth <= 120 &&
-                        resolvedArtworkUrl?.includes('/maxresdefault.jpg')
-                      ) {
-                        markArtworkFallback();
-                      }
-                    }}
+                    onLoad={handleAuxiliaryArtworkLoad}
                     onError={markArtworkFallback}
-                    className="absolute inset-0 h-full w-full scale-105 object-cover blur-md opacity-60 saturate-125"
+                    className={cn(
+                      'absolute inset-0 h-full w-full object-cover blur-md opacity-60 saturate-125',
+                      isUsingHqFallback ? 'scale-[1.35]' : 'scale-105',
+                    )}
                   />
                 )}
                 <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" />
@@ -594,37 +687,41 @@ export function MediaStage({
               </div>
             )}
 
-            {/* Pure Artwork Showcase Foreground (shown for SoundCloud, Idle, or YouTube Artwork mode) */}
+            {/* Universal Adaptive Artwork Stage (shown for SoundCloud, Idle, or YouTube Artwork mode) */}
             {!showVideoSurface && (
-              <div className="relative z-10 flex h-full w-full items-center justify-center p-4 sm:p-6 text-center">
+              <div
+                className={cn(
+                  'relative z-10 flex h-full w-full items-center justify-center p-4 text-center [container-type:inline-size]',
+                  zenMode
+                    ? showTwoColumnFocusLyrics
+                      ? '[--art-max-h:160px] sm:[--art-max-h:192px] lg:[--art-max-h:208px]'
+                      : '[--art-max-h:176px] sm:[--art-max-h:212px] lg:[--art-max-h:228px]'
+                    : '[--art-max-h:148px] sm:[--art-max-h:168px] lg:[--art-max-h:176px]',
+                )}
+              >
                 {safeArtworkUrl && (
                   <img
                     src={safeArtworkUrl}
                     alt=""
                     aria-hidden="true"
-                    onLoad={(e) => {
-                      if (
-                        e.currentTarget.naturalWidth <= 120 &&
-                        resolvedArtworkUrl?.includes('/maxresdefault.jpg')
-                      ) {
-                        markArtworkFallback();
-                      }
-                    }}
+                    onLoad={handleAuxiliaryArtworkLoad}
                     onError={markArtworkFallback}
-                    className="pointer-events-none select-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-45 saturate-150"
+                    className={cn(
+                      'pointer-events-none select-none absolute inset-0 h-full w-full object-cover blur-2xl opacity-45 saturate-150',
+                      isUsingHqFallback ? 'scale-[1.35]' : 'scale-110',
+                    )}
                   />
                 )}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/30" />
 
                 {currentTrack ? (
                   <div
+                    style={{
+                      aspectRatio: String(effectiveArtworkRatio),
+                      height: `min(var(--art-max-h), calc(82cqw / ${effectiveArtworkRatio}))`,
+                    }}
                     className={cn(
-                      'relative z-10 overflow-hidden rounded-2xl ring-1 ring-white/[0.14] shadow-[0_24px_64px_rgba(0,0,0,0.65)] transition-all duration-700',
-                      zenMode
-                        ? showTwoColumnFocusLyrics
-                          ? 'h-48 w-48 sm:h-64 sm:w-64 xl:h-72 xl:w-72'
-                          : 'h-48 w-48 sm:h-72 sm:w-72'
-                        : 'h-44 w-44 sm:h-60 sm:w-60 md:h-64 md:w-64',
+                      'group/artwork relative z-10 overflow-hidden rounded-2xl ring-1 ring-white/[0.14] shadow-[0_20px_56px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out',
                       isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90',
                     )}
                   >
@@ -632,31 +729,48 @@ export function MediaStage({
                       <img
                         src={safeArtworkUrl}
                         alt={currentTrack.trackTitle}
-                        onLoad={(e) => {
-                          if (
-                            e.currentTarget.naturalWidth <= 120 &&
-                            resolvedArtworkUrl?.includes('/maxresdefault.jpg')
-                          ) {
-                            markArtworkFallback();
-                          }
-                        }}
+                        onLoad={handlePrimaryArtworkLoad}
                         onError={markArtworkFallback}
-                        className="h-full w-full object-cover"
+                        style={{
+                          transform: artworkZoom > 1 ? `scale(${artworkZoom})` : undefined,
+                        }}
+                        className="h-full w-full object-cover object-center transition-transform duration-300"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
                         <Disc3
                           className={cn(
-                            'h-16 w-16 text-white/70',
+                            'h-12 w-12 text-white/70',
                             isPlaying && 'animate-spin',
                           )}
                         />
                       </div>
                     )}
+
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
                     />
+
+                    {/* Subtle Hover-Only Aspect Ratio Switcher Pill */}
+                    {safeArtworkUrl && (
+                      <div className="absolute bottom-2 right-2 z-20 opacity-0 transition-opacity duration-200 group-hover/artwork:opacity-100 focus-within:opacity-100">
+                        <Tooltip
+                          side="top"
+                          content={`Tỷ lệ khung ảnh: ${ARTWORK_PRESET_LABELS[activeCropPreset]} (nhấn để đổi)`}
+                        >
+                          <button
+                            type="button"
+                            onClick={handleCycleCropPreset}
+                            aria-label={`Đổi tỷ lệ ảnh bìa (hiện tại: ${ARTWORK_PRESET_LABELS[activeCropPreset]})`}
+                            className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white/90 backdrop-blur-md shadow-md transition-colors hover:border-white/35 hover:bg-black/80 hover:text-white cursor-pointer"
+                          >
+                            <Crop className="h-2.5 w-2.5 text-white/75" />
+                            <span>{ARTWORK_PRESET_LABELS[activeCropPreset]}</span>
+                          </button>
+                        </Tooltip>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="relative z-10 flex flex-col items-center gap-2.5 text-white/60">
@@ -719,16 +833,12 @@ export function MediaStage({
                     src={safeArtworkUrl}
                     alt=""
                     aria-hidden="true"
-                    onLoad={(e) => {
-                      if (
-                        e.currentTarget.naturalWidth <= 120 &&
-                        resolvedArtworkUrl?.includes('/maxresdefault.jpg')
-                      ) {
-                        markArtworkFallback();
-                      }
-                    }}
+                    onLoad={handleAuxiliaryArtworkLoad}
                     onError={markArtworkFallback}
-                    className="h-full w-full object-cover"
+                    className={cn(
+                      'h-full w-full object-cover',
+                      isUsingHqFallback && 'scale-[1.35]',
+                    )}
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-white/10 to-black/60">

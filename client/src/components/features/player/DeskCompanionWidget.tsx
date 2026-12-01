@@ -24,6 +24,7 @@ import {
   PomodoroState,
   RealtimeQueueItem,
 } from '@/stores/roomStore';
+import { getArtworkCandidates, isYouTubeHqFallbackUrl } from '@/utils/artwork';
 
 export interface DeskCompanionWidgetProps {
   roomTitle: string;
@@ -153,7 +154,7 @@ export function DeskCompanionWidget({
   );
 
   const waveRef = useRef<HTMLDivElement | null>(null);
-  const [failedMaxResUrl, setFailedMaxResUrl] = useState<string | null>(null);
+  const [fallbackTrackUrl, setFallbackTrackUrl] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [heartPulse, setHeartPulse] = useState(false);
   const [hoverWaveIdx, setHoverWaveIdx] = useState<number>(-1);
@@ -164,14 +165,37 @@ export function DeskCompanionWidget({
     return () => clearInterval(timer);
   }, [pomodoroState.status]);
 
-  const safeArtwork =
-    artworkUrl && failedMaxResUrl === artworkUrl
-      ? artworkUrl.replace('/maxresdefault.jpg', '/hqdefault.jpg')
-      : artworkUrl;
+  const currentTrackUrl = currentTrack?.trackUrl ?? null;
+  const artworkCandidates = getArtworkCandidates(
+    currentTrackUrl,
+    artworkUrl ?? currentTrack?.thumbnailUrl,
+    currentTrack?.sourceType,
+  );
+  const hasSwitchedToFallback = Boolean(
+    currentTrackUrl && fallbackTrackUrl === currentTrackUrl && artworkCandidates.fallback,
+  );
+  const safeArtwork = hasSwitchedToFallback
+    ? artworkCandidates.fallback
+    : artworkCandidates.primary;
+  const isUsingHqFallback = hasSwitchedToFallback || isYouTubeHqFallbackUrl(safeArtwork);
 
   const markArtworkFallback = () => {
-    if (artworkUrl && failedMaxResUrl !== artworkUrl) {
-      setFailedMaxResUrl(artworkUrl);
+    if (
+      currentTrackUrl &&
+      artworkCandidates.fallback &&
+      fallbackTrackUrl !== currentTrackUrl
+    ) {
+      setFallbackTrackUrl(currentTrackUrl);
+    }
+  };
+
+  const handleCompanionArtworkLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    if (
+      !hasSwitchedToFallback &&
+      e.currentTarget.naturalWidth <= 120 &&
+      safeArtwork?.includes('/maxresdefault.jpg')
+    ) {
+      markArtworkFallback();
     }
   };
 
@@ -237,14 +261,7 @@ export function DeskCompanionWidget({
             src={safeArtwork}
             alt=""
             aria-hidden="true"
-            onLoad={(e) => {
-              if (
-                e.currentTarget.naturalWidth <= 120 &&
-                artworkUrl?.includes('/maxresdefault.jpg')
-              ) {
-                markArtworkFallback();
-              }
-            }}
+            onLoad={handleCompanionArtworkLoad}
             onError={markArtworkFallback}
             className={cn(
               'pointer-events-none select-none absolute -inset-[20%] h-[140%] w-[140%] scale-125 object-cover blur-[55px] saturate-[1.85] transition-opacity duration-700',
@@ -282,16 +299,12 @@ export function DeskCompanionWidget({
               <img
                 src={safeArtwork}
                 alt={currentTrack?.trackTitle ?? roomTitle}
-                onLoad={(e) => {
-                  if (
-                    e.currentTarget.naturalWidth <= 120 &&
-                    artworkUrl?.includes('/maxresdefault.jpg')
-                  ) {
-                    markArtworkFallback();
-                  }
-                }}
+                onLoad={handleCompanionArtworkLoad}
                 onError={markArtworkFallback}
-                className="h-full w-full object-cover"
+                className={cn(
+                  'h-full w-full object-cover',
+                  isUsingHqFallback && 'scale-[1.35]',
+                )}
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-white/12 to-black/70">
