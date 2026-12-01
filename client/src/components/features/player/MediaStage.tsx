@@ -295,6 +295,19 @@ export function MediaStage({
     }, 250);
   };
 
+  const handleSeekRef = useRef(handleSeek);
+
+  useEffect(() => {
+    handleSeekRef.current = handleSeek;
+  });
+
+  useEffect(() => {
+    usePlayerClockStore.getState().setSeekHandler((sec) => handleSeekRef.current(sec));
+    return () => {
+      usePlayerClockStore.getState().setSeekHandler(null);
+    };
+  }, []);
+
   const handleResyncClick = () => {
     setAudioUnlocked(true);
     lastAutoSeekAtRef.current = 0;

@@ -95,15 +95,18 @@ export function useDeskCompanionPiP(): UseDeskCompanionPiPResult {
 
     try {
       const pipWin = await window.documentPictureInPicture.requestWindow({
-        width: 390,
-        height: 210,
+        width: 408,
+        height: 228,
       });
 
       pipWin.document.title = 'VibeRoom — Desk Companion';
       copyStylesToPiPWindow(document, pipWin.document);
 
+      pipWin.document.body.style.margin = '0';
+      pipWin.document.body.style.backgroundColor = '#08080c';
+      pipWin.document.body.style.overflow = 'hidden';
       pipWin.document.body.className =
-        'm-0 p-0 bg-[#09090d] text-white overflow-hidden select-none antialiased';
+        'm-0 p-0 bg-[#08080c] text-white overflow-hidden select-none antialiased';
 
       const mountRoot = pipWin.document.createElement('div');
       mountRoot.id = 'viberoom-pip-root';

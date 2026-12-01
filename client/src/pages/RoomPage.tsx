@@ -900,6 +900,7 @@ export function RoomPage() {
             myActivity={myPresence?.activity ?? null}
             onTogglePlay={handleCompanionTogglePlay}
             onSkip={handleSkipTrack}
+            onSeek={(sec) => usePlayerClockStore.getState().seekHandler?.(sec)}
             onSelectActivity={handleSelectActivity}
             onReact={handleReact}
             onFocusMainTab={() => window.focus()}

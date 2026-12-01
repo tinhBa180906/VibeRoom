@@ -87,6 +87,17 @@
   }
 }
 
+@keyframes lyric-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .animate-float-up {
   animation: float-up 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
@@ -102,6 +113,10 @@
 
 .animate-playhead-pulse {
   animation: playhead-pulse 1.4s ease-in-out infinite;
+}
+
+.animate-lyric-rise {
+  animation: lyric-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .scrollbar-none {

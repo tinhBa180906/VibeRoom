@@ -8,8 +8,10 @@ interface PlayerClockState {
   currentTime: number;
   duration: number;
   manualQueryByTrack: Record<string, string>;
+  seekHandler: ((timeSec: number) => void) | null;
   setProgress: (currentTime: number, duration: number) => void;
   setManualQuery: (trackKey: string, query: string) => void;
+  setSeekHandler: (handler: ((timeSec: number) => void) | null) => void;
   resetClock: () => void;
 }
 
@@ -21,6 +23,7 @@ export const usePlayerClockStore = create<PlayerClockState>((set) => ({
   currentTime: 0,
   duration: 0,
   manualQueryByTrack: {},
+  seekHandler: null,
   setProgress: (currentTime, duration) =>
     set((state) => {
       if (
@@ -38,7 +41,9 @@ export const usePlayerClockStore = create<PlayerClockState>((set) => ({
         [trackKey]: query,
       },
     })),
-  resetClock: () => set({ currentTime: 0, duration: 0, manualQueryByTrack: {} }),
+  setSeekHandler: (seekHandler) => set({ seekHandler }),
+  resetClock: () =>
+    set({ currentTime: 0, duration: 0, manualQueryByTrack: {}, seekHandler: null }),
 }));
 
 export function buildTrackLyricsKey(track: RealtimeQueueItem | null): string {
