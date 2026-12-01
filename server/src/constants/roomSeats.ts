@@ -11,9 +11,39 @@ export const ROOM_SEAT_IDS = [
 
 export type RoomSeatId = (typeof ROOM_SEAT_IDS)[number];
 
-export const ACTIVITY_STATUSES = ['CODING', 'STUDYING', 'CHILLING', 'BREAK'] as const;
+export const ACTIVITY_ICONS = [
+  'sparkles',
+  'code',
+  'book',
+  'headphones',
+  'coffee',
+  'moon',
+  'flame',
+  'music',
+] as const;
 
-export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
+export type ActivityIcon = (typeof ACTIVITY_ICONS)[number];
+
+export const MAX_ACTIVITY_LENGTH = 36;
+
+/**
+ * Strips control characters, newlines, and HTML angle brackets, collapses
+ * repeated whitespace, trims, and returns null when empty.
+ */
+export function sanitizeActivityText(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined || typeof raw !== 'string') return null;
+
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  if (cleaned.length === 0) return null;
+  return cleaned.slice(0, MAX_ACTIVITY_LENGTH);
+}
 
 export interface PresenceUserIdentity {
   id: string;
@@ -26,5 +56,6 @@ export interface RoomUserPresence {
   username: string;
   avatarUrl: string | null;
   seatId: RoomSeatId | null;
-  activity: ActivityStatus | null;
+  activity: string | null;
+  activityIcon: ActivityIcon | null;
 }

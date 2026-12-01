@@ -4,26 +4,46 @@ import { ReactionType } from '@/services/socket';
 
 export type { RoomSeatId };
 
-export type ActivityStatus = 'CODING' | 'STUDYING' | 'CHILLING' | 'BREAK';
+export const ACTIVITY_ICONS = [
+  'sparkles',
+  'code',
+  'book',
+  'headphones',
+  'coffee',
+  'moon',
+  'flame',
+  'music',
+] as const;
 
-export const ACTIVITY_OPTIONS: Array<{
-  value: ActivityStatus;
-  emoji: string;
+export type ActivityIcon = (typeof ACTIVITY_ICONS)[number];
+
+export const MAX_ACTIVITY_LENGTH = 36;
+
+export const ACTIVITY_ICON_CHOICES: Array<{
+  icon: ActivityIcon;
   label: string;
 }> = [
-  { value: 'CODING', emoji: '💻', label: 'Đang code' },
-  { value: 'STUDYING', emoji: '📖', label: 'Học bài' },
-  { value: 'CHILLING', emoji: '🎧', label: 'Thư giãn' },
-  { value: 'BREAK', emoji: '☕', label: 'Nghỉ tay' },
+  { icon: 'sparkles', label: 'Cảm hứng' },
+  { icon: 'code', label: 'Lập trình' },
+  { icon: 'book', label: 'Đọc & Học' },
+  { icon: 'headphones', label: 'Thưởng nhạc' },
+  { icon: 'coffee', label: 'Cà phê' },
+  { icon: 'moon', label: 'Đêm khuya' },
+  { icon: 'flame', label: 'Tập trung cao' },
+  { icon: 'music', label: 'Giai điệu' },
 ];
 
-export function getActivityBadgeMeta(
-  activity: ActivityStatus | null | undefined,
-): { emoji: string; label: string } | null {
-  if (!activity) return null;
-  const found = ACTIVITY_OPTIONS.find((opt) => opt.value === activity);
-  return found ? { emoji: found.emoji, label: found.label } : null;
-}
+export const QUICK_VIBE_SPARKS: Array<{
+  label: string;
+  icon: ActivityIcon;
+}> = [
+  { label: 'Đang code', icon: 'code' },
+  { label: 'Chạy deadline', icon: 'flame' },
+  { label: 'Đọc sách', icon: 'book' },
+  { label: 'Nghe mưa', icon: 'headphones' },
+  { label: 'Thức khuya', icon: 'moon' },
+  { label: 'Nghỉ tay', icon: 'coffee' },
+];
 
 export function getSeatZoneLabel(seatId: RoomSeatId | null | undefined): string | null {
   if (!seatId) return null;
@@ -38,7 +58,8 @@ export interface RoomPresence {
   username: string;
   avatarUrl: string | null;
   seatId: RoomSeatId | null;
-  activity: ActivityStatus | null;
+  activity: string | null;
+  activityIcon: ActivityIcon | null;
 }
 
 export interface RoomParticipantState {

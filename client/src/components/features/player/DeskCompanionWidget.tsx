@@ -14,11 +14,12 @@ import {
   Sparkles,
   Timer,
 } from 'lucide-react';
+import { ActivityIconGlyph } from '@/components/features/room/ActivityIconGlyph';
 import { usePlayerClockStore, useSyncedLyrics } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
 import { ReactionType } from '@/services/socket';
 import {
-  ActivityStatus,
+  ActivityIcon,
   PomodoroState,
   RealtimeQueueItem,
 } from '@/stores/roomStore';
@@ -32,26 +33,27 @@ export interface DeskCompanionWidgetProps {
   isHost: boolean;
   pomodoroState: PomodoroState;
   mySeatZone: string | null;
-  myActivity: ActivityStatus | null;
+  myActivity: string | null;
+  myActivityIcon: ActivityIcon | null;
   onTogglePlay: () => void;
   onSkip: () => void;
   onSeek?: (timeSec: number) => void;
-  onSelectActivity: (activity: ActivityStatus | null) => void;
+  onUpdateActivity: (activity: string | null, activityIcon?: ActivityIcon | null) => void;
   onReact: (reaction: ReactionType) => void;
   onFocusMainTab: () => void;
 }
 
 const MINI_WAVE_BAR_COUNT = 38;
 
-const ACTIVITY_DOCK_ITEMS: Array<{
-  value: ActivityStatus;
+const ACTIVITY_DOCK_PRESETS: Array<{
   label: string;
+  icon: ActivityIcon;
   Icon: typeof Code2;
 }> = [
-  { value: 'CODING', label: 'Đang code', Icon: Code2 },
-  { value: 'STUDYING', label: 'Học bài', Icon: BookOpen },
-  { value: 'CHILLING', label: 'Thư giãn', Icon: Headphones },
-  { value: 'BREAK', label: 'Nghỉ tay', Icon: Coffee },
+  { label: 'Đang code', icon: 'code', Icon: Code2 },
+  { label: 'Học bài', icon: 'book', Icon: BookOpen },
+  { label: 'Thư giãn', icon: 'headphones', Icon: Headphones },
+  { label: 'Nghỉ tay', icon: 'coffee', Icon: Coffee },
 ];
 
 const LYRIC_STRIP_MASK_STYLE: React.CSSProperties = {
@@ -132,10 +134,11 @@ export function DeskCompanionWidget({
   pomodoroState,
   mySeatZone,
   myActivity,
+  myActivityIcon,
   onTogglePlay,
   onSkip,
   onSeek,
-  onSelectActivity,
+  onUpdateActivity,
   onReact,
   onFocusMainTab,
 }: DeskCompanionWidgetProps) {
@@ -189,8 +192,6 @@ export function DeskCompanionWidget({
       : -1;
 
   const pomodoroLabel = computePomodoroDisplay(pomodoroState, nowMs);
-  const activeActivityItem = ACTIVITY_DOCK_ITEMS.find((item) => item.value === myActivity);
-  const ActiveActivityIcon = activeActivityItem?.Icon ?? Sparkles;
 
   const handleMiniWaveClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!canScrubMiniWave || !onSeek) return;
@@ -369,7 +370,7 @@ export function DeskCompanionWidget({
         </div>
       </div>
 
-      {/* Row 2 — Cinema Lyric Strip */}
+      {/* Row 2 — Cinema Lyric Strip (with Custom Vibe Fallback) */}
       <div
         style={LYRIC_STRIP_MASK_STYLE}
         className="relative z-10 flex flex-col justify-center min-h-[46px] pr-2"
@@ -390,21 +391,22 @@ export function DeskCompanionWidget({
           </div>
         ) : (
           <div className="space-y-0.5">
-            <p className="flex items-center gap-1.5 line-clamp-1 text-xs font-medium text-white/75">
-              {mySeatZone ? (
+            <p className="flex items-center gap-1.5 line-clamp-1 text-xs font-medium text-white/80">
+              {myActivity ? (
                 <>
-                  <MapPin className="h-3 w-3 shrink-0 text-white/60" />
+                  <ActivityIconGlyph
+                    icon={myActivityIcon}
+                    className="h-3.5 w-3.5 shrink-0 text-white/70"
+                  />
                   <span className="truncate">
-                    Đang ngồi tại {mySeatZone}
-                    {activeActivityItem ? ` · ${activeActivityItem.label}` : ''}
+                    {myActivity}
+                    {mySeatZone ? ` · ${mySeatZone}` : ''}
                   </span>
                 </>
-              ) : activeActivityItem ? (
+              ) : mySeatZone ? (
                 <>
-                  <ActiveActivityIcon className="h-3 w-3 shrink-0 text-white/65" />
-                  <span className="truncate">
-                    {activeActivityItem.label} cùng {participantCount} bạn trong phòng
-                  </span>
+                  <MapPin className="h-3 w-3 shrink-0 text-white/60" />
+                  <span className="truncate">Đang ngồi tại {mySeatZone}</span>
                 </>
               ) : (
                 <>
@@ -515,27 +517,29 @@ export function DeskCompanionWidget({
           </button>
         </div>
 
-        {/* Right: Monochrome Lucide Activity Dock + Tactile Glass Heart */}
+        {/* Right: Monochrome Lucide Quick-Preset Dock + Tactile Glass Heart */}
         <div className="flex items-center gap-1.5">
           <div className="flex items-center gap-0.5 rounded-full border border-white/[0.09] bg-white/[0.05] p-1 backdrop-blur-md">
-            {ACTIVITY_DOCK_ITEMS.map(({ value, label, Icon }) => {
-              const active = myActivity === value;
+            {ACTIVITY_DOCK_PRESETS.map(({ label, icon, Icon }) => {
+              const isExactPreset = myActivity === label;
               return (
                 <button
-                  key={value}
+                  key={label}
                   type="button"
-                  onClick={() => onSelectActivity(active ? null : value)}
-                  title={active ? `Tắt trạng thái: ${label}` : label}
+                  onClick={() =>
+                    isExactPreset ? onUpdateActivity(null, null) : onUpdateActivity(label, icon)
+                  }
+                  title={isExactPreset ? `Tắt trạng thái: ${label}` : label}
                   aria-label={label}
                   className={cn(
                     'relative flex h-6 w-6 items-center justify-center rounded-full transition-all duration-200 cursor-pointer',
-                    active
+                    isExactPreset
                       ? 'bg-white/[0.16] text-white'
                       : 'text-white/55 hover:bg-white/[0.08] hover:text-white',
                   )}
                 >
                   <Icon className="h-3.5 w-3.5 stroke-[1.75]" />
-                  {active && (
+                  {isExactPreset && (
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[3px] w-[3px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_6px_white]"

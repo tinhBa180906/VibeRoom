@@ -33,6 +33,7 @@ import { DeskCompanionWidget } from '@/components/features/player/DeskCompanionW
 import { MediaStage } from '@/components/features/player/MediaStage';
 import { PomodoroWidget } from '@/components/features/pomodoro/PomodoroWidget';
 import { QueueList } from '@/components/features/queue/QueueList';
+import { ActivityIconGlyph } from '@/components/features/room/ActivityIconGlyph';
 import { CreateRoomModal } from '@/components/features/room/CreateRoomModal';
 import { ReportModal } from '@/components/features/room/ReportModal';
 import { SeatMapPanel } from '@/components/features/room/SeatMapPanel';
@@ -64,8 +65,7 @@ import { roomService } from '@/services/room.service';
 import { createRoomSocket, ReactionType, SocketAckResponse } from '@/services/socket';
 import { useAuthStore } from '@/stores/authStore';
 import {
-  ActivityStatus,
-  getActivityBadgeMeta,
+  ActivityIcon,
   getSeatZoneLabel,
   PlaybackState,
   PomodoroMode,
@@ -582,10 +582,17 @@ export function RoomPage() {
     );
   };
 
-  const handleSelectActivity = (activity: ActivityStatus | null) => {
+  const handleUpdateActivity = (
+    activity: string | null,
+    activityIcon?: ActivityIcon | null,
+  ) => {
     socketRef.current?.emit(
       'room:activity_update',
-      { roomId: activeRoom.id, activity },
+      {
+        roomId: activeRoom.id,
+        activity,
+        ...(activityIcon !== undefined ? { activityIcon } : {}),
+      },
       (ack: SocketAckResponse) => {
         if (!ack?.ok && ack?.error) {
           showTransientToast(ack.error.message);
@@ -668,9 +675,11 @@ export function RoomPage() {
 
           <Tooltip
             content={
-              mySeatZone
-                ? `Đang ngồi: ${mySeatZone} (Sơ đồ âm thanh không gian)`
-                : 'Sơ đồ chỗ ngồi & Âm thanh không gian'
+              myPresence?.activity
+                ? `${myPresence.activity}${mySeatZone ? ` · ${mySeatZone}` : ''}`
+                : mySeatZone
+                  ? `Đang ngồi: ${mySeatZone}`
+                  : 'Không gian chỗ ngồi & Trạng thái hoạt động'
             }
           >
             <button
@@ -679,14 +688,21 @@ export function RoomPage() {
               aria-label="Mở sơ đồ chỗ ngồi không gian"
               className="relative inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
             >
-              <Armchair className="h-3.5 w-3.5 text-white/75" />
-              <span className="hidden md:inline font-medium">
-                {mySeatZone ?? 'Chỗ ngồi'}
+              {myPresence?.activity ? (
+                <ActivityIconGlyph
+                  icon={myPresence.activityIcon}
+                  className="h-3.5 w-3.5 text-white/80"
+                />
+              ) : (
+                <Armchair className="h-3.5 w-3.5 text-white/75" />
+              )}
+              <span className="hidden md:inline max-w-[140px] truncate font-medium">
+                {myPresence?.activity ?? mySeatZone ?? 'Chỗ ngồi'}
               </span>
               {seatedCount > 0 && (
                 <span className="font-mono text-[11px] text-white/65">{seatedCount}/8</span>
               )}
-              {myPresence?.seatId && (
+              {(myPresence?.seatId || myPresence?.activity) && (
                 <span
                   aria-hidden="true"
                   className="h-1.5 w-1.5 rounded-full bg-emerald-400"
@@ -898,39 +914,52 @@ export function RoomPage() {
             pomodoroState={pomodoroState}
             mySeatZone={mySeatZone}
             myActivity={myPresence?.activity ?? null}
+            myActivityIcon={myPresence?.activityIcon ?? null}
             onTogglePlay={handleCompanionTogglePlay}
             onSkip={handleSkipTrack}
             onSeek={(sec) => usePlayerClockStore.getState().seekHandler?.(sec)}
-            onSelectActivity={handleSelectActivity}
+            onUpdateActivity={handleUpdateActivity}
             onReact={handleReact}
             onFocusMainTab={() => window.focus()}
           />,
           pipContainer,
         )}
 
-      {/* Spatial Seat Map & Activity Status Dialog */}
-      <Dialog open={seatMapOpen} onOpenChange={setSeatMapOpen} className="max-w-3xl">
+      {/* Refractive Architectural Lounge — Spatial Seat Map & Custom Vibe Composer */}
+      <Dialog open={seatMapOpen} onOpenChange={setSeatMapOpen} className="max-w-4xl">
         <DialogContent
           onClose={() => setSeatMapOpen(false)}
-          className="rounded-2xl border-white/10 bg-[#0c0d14]/88 backdrop-blur-2xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto"
+          className="relative overflow-hidden rounded-[24px] border-white/[0.11] bg-[#0a0a0f]/85 backdrop-blur-3xl p-5 sm:p-6 max-h-[90vh] overflow-y-auto shadow-[0_28px_80px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.18)]"
         >
-          <DialogHeader>
+          {/* Subtle Ambient Rain-Blue (Left) & Ember-Warmth (Right) Edge Glows */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-20 top-12 h-56 w-56 rounded-full bg-sky-500/[0.11] blur-[75px]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-20 bottom-10 h-56 w-56 rounded-full bg-orange-500/[0.1] blur-[75px]"
+          />
+
+          <DialogHeader className="relative z-10">
             <DialogTitle className="flex items-center gap-2 text-white">
               <Armchair className="h-5 w-5 text-white/80" />
-              Sơ đồ chỗ ngồi &amp; Âm thanh không gian
+              Không gian chỗ ngồi &amp; Trạng thái Vibe
             </DialogTitle>
             <DialogDescription className="text-white/50">
-              Chọn góc ngồi yêu thích để định vị âm thanh nền 3D theo tai trái/phải và chia sẻ trạng
-              thái cùng mọi người trong phòng.
+              Chia sẻ dòng trạng thái tùy ý của bạn và chọn góc ngồi để định vị âm thanh nền 3D theo
+              tai trái/phải.
             </DialogDescription>
           </DialogHeader>
 
-          <SeatMapPanel
-            presences={presences}
-            currentUserId={currentUser?.id}
-            onSelectSeat={handleSelectSeat}
-            onSelectActivity={handleSelectActivity}
-          />
+          <div className="relative z-10">
+            <SeatMapPanel
+              presences={presences}
+              currentUserId={currentUser?.id}
+              onSelectSeat={handleSelectSeat}
+              onUpdateActivity={handleUpdateActivity}
+            />
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -965,8 +994,8 @@ export function RoomPage() {
             {activeParticipants.map((p) => {
               const isSelf = p.userId === currentUser?.id;
               const memberPresence = presences.find((pr) => pr.userId === p.userId);
-              const activityMeta = getActivityBadgeMeta(memberPresence?.activity);
               const seatZone = getSeatZoneLabel(memberPresence?.seatId);
+              const customActivity = memberPresence?.activity ?? null;
               return (
                 <div
                   key={p.id}
@@ -987,14 +1016,21 @@ export function RoomPage() {
                         {isSelf && <Badge variant="outline">Bạn</Badge>}
                         {p.isMuted && <Badge variant="danger">Muted</Badge>}
                       </p>
-                      {(seatZone || activityMeta) && (
-                        <p className="mt-0.5 truncate text-[11px] text-white/45">
-                          {[
-                            seatZone ? `📍 ${seatZone}` : null,
-                            activityMeta ? `${activityMeta.emoji} ${activityMeta.label}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' • ')}
+                      {(seatZone || customActivity) && (
+                        <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-white/50">
+                          {customActivity && (
+                            <span className="inline-flex items-center gap-1 truncate text-white/70">
+                              <ActivityIconGlyph
+                                icon={memberPresence?.activityIcon}
+                                className="h-3 w-3 shrink-0 text-white/60"
+                              />
+                              <span className="truncate italic">{customActivity}</span>
+                            </span>
+                          )}
+                          {customActivity && seatZone && (
+                            <span className="text-white/30">·</span>
+                          )}
+                          {seatZone && <span className="shrink-0">{seatZone}</span>}
                         </p>
                       )}
                     </div>

@@ -1,10 +1,11 @@
 import Redis from 'ioredis';
 import { env } from '../config/env';
 import {
-  ActivityStatus,
+  ActivityIcon,
   PresenceUserIdentity,
   RoomSeatId,
   RoomUserPresence,
+  sanitizeActivityText,
 } from '../constants/roomSeats';
 import { PlaybackState, PomodoroState } from './types';
 
@@ -244,6 +245,7 @@ export class RoomStateStore {
 
     const existing = roomPresences.get(user.id);
     const nextActivity = existing?.activity ?? null;
+    const nextActivityIcon = existing?.activityIcon ?? null;
 
     if (seatId === null && nextActivity === null) {
       roomPresences.delete(user.id);
@@ -257,6 +259,7 @@ export class RoomStateStore {
         avatarUrl: user.avatarUrl,
         seatId,
         activity: nextActivity,
+        activityIcon: nextActivity ? nextActivityIcon : null,
       });
     }
 
@@ -266,7 +269,8 @@ export class RoomStateStore {
   setUserActivity(
     roomId: string,
     user: PresenceUserIdentity,
-    activity: ActivityStatus | null,
+    activity: string | null | undefined,
+    activityIcon?: ActivityIcon | null,
   ): RoomUserPresence[] {
     let roomPresences = this.presenceMap.get(roomId);
     if (!roomPresences) {
@@ -276,19 +280,35 @@ export class RoomStateStore {
 
     const existing = roomPresences.get(user.id);
     const currentSeat = existing?.seatId ?? null;
+    const cleanedActivity = sanitizeActivityText(activity);
 
-    if (activity === null && currentSeat === null) {
-      roomPresences.delete(user.id);
-      if (roomPresences.size === 0) {
-        this.presenceMap.delete(roomId);
+    if (cleanedActivity === null) {
+      if (currentSeat === null) {
+        roomPresences.delete(user.id);
+        if (roomPresences.size === 0) {
+          this.presenceMap.delete(roomId);
+        }
+      } else {
+        roomPresences.set(user.id, {
+          userId: user.id,
+          username: user.username,
+          avatarUrl: user.avatarUrl,
+          seatId: currentSeat,
+          activity: null,
+          activityIcon: null,
+        });
       }
     } else {
+      const resolvedIcon: ActivityIcon =
+        activityIcon ?? existing?.activityIcon ?? 'sparkles';
+
       roomPresences.set(user.id, {
         userId: user.id,
         username: user.username,
         avatarUrl: user.avatarUrl,
         seatId: currentSeat,
-        activity,
+        activity: cleanedActivity,
+        activityIcon: resolvedIcon,
       });
     }
 

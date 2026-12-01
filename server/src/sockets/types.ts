@@ -1,7 +1,11 @@
 import { UserRole } from '@prisma/client';
 import { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { z } from 'zod';
-import { ACTIVITY_STATUSES, ROOM_SEAT_IDS } from '../constants/roomSeats';
+import {
+  ACTIVITY_ICONS,
+  MAX_ACTIVITY_LENGTH,
+  ROOM_SEAT_IDS,
+} from '../constants/roomSeats';
 
 export interface SocketUser {
   id: string;
@@ -161,7 +165,13 @@ export const seatSelectSchema = z.object({
   seatId: z.enum(ROOM_SEAT_IDS).nullable(),
 });
 
-export const activityUpdateSchema = z.object({
-  roomId: z.string().uuid(),
-  activity: z.enum(ACTIVITY_STATUSES).nullable(),
-});
+export const activityUpdateSchema = z
+  .object({
+    roomId: z.string().trim().min(1),
+    activity: z
+      .string()
+      .max(MAX_ACTIVITY_LENGTH, `Trạng thái tối đa ${MAX_ACTIVITY_LENGTH} ký tự`)
+      .nullable(),
+    activityIcon: z.enum(ACTIVITY_ICONS).nullable().optional(),
+  })
+  .strict();

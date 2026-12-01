@@ -296,7 +296,7 @@ export function registerRoomHandlers(
         return;
       }
 
-      const { roomId, activity } = parsed.data;
+      const { roomId, activity, activityIcon } = parsed.data;
       const user = socket.data.user;
 
       const room = await roomRepository.findById(roomId);
@@ -311,7 +311,7 @@ export function registerRoomHandlers(
         return;
       }
 
-      const presences = store.setUserActivity(roomId, user, activity);
+      const presences = store.setUserActivity(roomId, user, activity, activityIcon);
       const payload = { roomId, presences };
       io.to(roomId).emit('room:presence_updated', payload);
       if (typeof ack === 'function') {
