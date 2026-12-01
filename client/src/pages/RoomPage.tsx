@@ -131,6 +131,7 @@ export function RoomPage() {
 
   const [inviteInput, setInviteInput] = useState(inviteCodeParam);
   const [zenMode, setZenMode] = useState(false);
+  const [focusLyricsOpen, setFocusLyricsOpen] = useState(true);
   const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
   const [copied, setCopied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -691,14 +692,16 @@ export function RoomPage() {
       )}
 
       {/* Centered Immersive Media Stage + Reactions */}
-      <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-8 gap-4">
+      <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6 gap-4">
         <MediaStage
           currentTrack={currentTrack}
           resolvedArtworkUrl={resolvedArtworkUrl}
           playbackState={playbackState}
           isHost={activeIsHost}
           zenMode={zenMode}
+          lyricsOpen={focusLyricsOpen}
           onToggleZenMode={() => setZenMode((v) => !v)}
+          onToggleLyrics={() => setFocusLyricsOpen((v) => !v)}
           onHostSync={handleHostSync}
           onSkip={handleSkipTrack}
           onResync={handleResync}
