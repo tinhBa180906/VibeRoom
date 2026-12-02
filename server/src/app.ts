@@ -34,7 +34,8 @@ app.use(
       if (isOriginAllowed(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Origin not allowed by CORS'));
+        console.warn('[CORS] Blocked origin:', origin);
+        callback(null, false);
       }
     },
     credentials: true,
