@@ -45,11 +45,97 @@ interface CacheEntry {
 const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_SEARCH_CACHE_ENTRIES = 200;
 const SC_CLIENT_ID_TTL_MS = 12 * 60 * 60 * 1000;
-const YT_TIMEOUT_MS = 5500;
+const YT_INNERTUBE_TIMEOUT_MS = 6000;
+const YT_FALLBACK_TIMEOUT_MS = 7000;
 const MAX_VIDEO_DURATION_SEC = 10800; // 3 hours
 
+const INNERTUBE_SEARCH_ENDPOINT = 'https://www.youtube.com/youtubei/v1/search?prettyPrint=false';
+
 const BROWSER_USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function extractYouTubeText(field: unknown): string {
+  if (!isRecord(field)) return '';
+  if (typeof field.simpleText === 'string' && field.simpleText.trim()) {
+    return field.simpleText.trim();
+  }
+  if (Array.isArray(field.runs)) {
+    const joined = field.runs
+      .map((run) => (isRecord(run) && typeof run.text === 'string' ? run.text : ''))
+      .join('')
+      .trim();
+    if (joined) return joined;
+  }
+  return '';
+}
+
+/**
+ * Parses YouTube duration strings (`MM:SS` or `HH:MM:SS`) into seconds.
+ * Returns `0` for livestreams (missing duration) or malformed strings.
+ */
+export function parseYouTubeDurationSec(raw?: string | null): number {
+  if (!raw) return 0;
+  const cleaned = raw.trim();
+  if (!cleaned) return 0;
+
+  const parts = cleaned.split(':').map((p) => p.trim());
+  if (parts.length !== 2 && parts.length !== 3) return 0;
+  if (!parts.every((p) => /^\d+$/.test(p))) return 0;
+
+  const nums = parts.map((p) => Number(p));
+  if (nums.some((n) => !Number.isSafeInteger(n) || n < 0)) return 0;
+
+  if (nums.length === 2) {
+    return nums[0] * 60 + nums[1];
+  }
+  return nums[0] * 3600 + nums[1] * 60 + nums[2];
+}
+
+function collectInnerTubeVideoRenderers(root: unknown): Array<Record<string, unknown>> {
+  const renderers: Array<Record<string, unknown>> = [];
+  if (!isRecord(root)) return renderers;
+
+  const contents = isRecord(root.contents) ? root.contents : null;
+  const twoCol =
+    contents && isRecord(contents.twoColumnSearchResultsRenderer)
+      ? contents.twoColumnSearchResultsRenderer
+      : null;
+  const primary =
+    twoCol && isRecord(twoCol.primaryContents) ? twoCol.primaryContents : null;
+  const sectionList =
+    primary && isRecord(primary.sectionListRenderer) ? primary.sectionListRenderer : null;
+  const sections =
+    sectionList && Array.isArray(sectionList.contents) ? sectionList.contents : [];
+
+  for (const section of sections) {
+    if (!isRecord(section)) continue;
+    const itemSection = isRecord(section.itemSectionRenderer)
+      ? section.itemSectionRenderer
+      : null;
+    const items =
+      itemSection && Array.isArray(itemSection.contents) ? itemSection.contents : [];
+
+    for (const entry of items) {
+      if (!isRecord(entry)) continue;
+      if (isRecord(entry.videoRenderer)) {
+        renderers.push(entry.videoRenderer);
+        continue;
+      }
+      if (isRecord(entry.richItemRenderer) && isRecord(entry.richItemRenderer.content)) {
+        const richContent = entry.richItemRenderer.content;
+        if (isRecord(richContent.videoRenderer)) {
+          renderers.push(richContent.videoRenderer);
+        }
+      }
+    }
+  }
+
+  return renderers;
+}
 
 export function interleaveTracks(
   youtubeItems: UnifiedTrackSearchItem[],
@@ -70,6 +156,19 @@ export function interleaveTracks(
   }
 
   return merged;
+}
+
+function canCacheSearchResult(
+  source: TrackSearchSourceParam,
+  status: UnifiedTrackSearchResult['sourcesStatus'],
+): boolean {
+  if (source === 'youtube') {
+    return status.youtube === 'ok';
+  }
+  if (source === 'soundcloud') {
+    return status.soundcloud === 'ok';
+  }
+  return status.youtube === 'ok' && status.soundcloud === 'ok';
 }
 
 export class TrackSearchService {
@@ -126,7 +225,9 @@ export class TrackSearchService {
           items,
           sourcesStatus: { youtube: 'ok', soundcloud: 'skipped' },
         };
-        this.setCached(cacheKey, result);
+        if (canCacheSearchResult(params.source, result.sourcesStatus)) {
+          this.setCached(cacheKey, result);
+        }
         return result;
       } catch {
         return {
@@ -143,7 +244,9 @@ export class TrackSearchService {
           items,
           sourcesStatus: { youtube: 'skipped', soundcloud: 'ok' },
         };
-        this.setCached(cacheKey, result);
+        if (canCacheSearchResult(params.source, result.sourcesStatus)) {
+          this.setCached(cacheKey, result);
+        }
         return result;
       } catch {
         return {
@@ -171,37 +274,131 @@ export class TrackSearchService {
       },
     };
 
-    if (
-      result.sourcesStatus.youtube === 'ok' ||
-      result.sourcesStatus.soundcloud === 'ok'
-    ) {
+    // Never cache degraded/error results so client retries hit upstream immediately
+    if (canCacheSearchResult(params.source, result.sourcesStatus)) {
       this.setCached(cacheKey, result);
     }
 
     return result;
   }
 
-  async searchYouTube(query: string, limit: number): Promise<UnifiedTrackSearchItem[]> {
-    const searchPromise = ytSearch(query);
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      const timer = setTimeout(() => {
-        clearTimeout(timer);
-        reject(new Error('YOUTUBE_SEARCH_TIMEOUT'));
-      }, YT_TIMEOUT_MS);
+  /**
+   * Tier 1 (Primary): Direct YouTube InnerTube JSON search (`POST /youtubei/v1/search`).
+   * Avoids HTML scraping (`youtube.com/results`) and `HPE_HEADER_OVERFLOW` Set-Cookie issues.
+   */
+  async searchYouTubeViaInnerTube(
+    query: string,
+    limit: number,
+  ): Promise<UnifiedTrackSearchItem[]> {
+    const res = await fetch(INNERTUBE_SEARCH_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': BROWSER_USER_AGENT,
+        'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20241101.00.00',
+            hl: 'vi',
+            gl: 'VN',
+          },
+        },
+        query,
+      }),
+      signal: AbortSignal.timeout(YT_INNERTUBE_TIMEOUT_MS),
     });
 
-    const rawResult = await Promise.race([searchPromise, timeoutPromise]);
-    const videos = Array.isArray(rawResult?.videos) ? rawResult.videos : [];
+    if (!res.ok) {
+      throw new Error(`YOUTUBE_INNERTUBE_HTTP_${res.status}`);
+    }
+
+    const payload: unknown = await res.json();
+    const videoRenderers = collectInnerTubeVideoRenderers(payload);
 
     const items: UnifiedTrackSearchItem[] = [];
+    const seenVideoIds = new Set<string>();
+
+    for (const vr of videoRenderers) {
+      if (items.length >= limit) break;
+
+      const videoId = typeof vr.videoId === 'string' ? vr.videoId.trim() : '';
+      if (!videoId || seenVideoIds.has(videoId)) continue;
+
+      const lengthText = extractYouTubeText(vr.lengthText);
+      const durationSec = parseYouTubeDurationSec(lengthText);
+      if (!lengthText || durationSec <= 0 || durationSec > MAX_VIDEO_DURATION_SEC) {
+        continue;
+      }
+
+      seenVideoIds.add(videoId);
+
+      const title = extractYouTubeText(vr.title) || 'YouTube Track';
+      const artist =
+        extractYouTubeText(vr.ownerText) ||
+        extractYouTubeText(vr.longBylineText) ||
+        extractYouTubeText(vr.shortBylineText) ||
+        'YouTube';
+
+      items.push({
+        id: `yt-${videoId}`,
+        title: title.slice(0, 200),
+        artist: artist.slice(0, 100),
+        trackUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        source: 'YOUTUBE',
+        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        durationSec,
+      });
+    }
+
+    return items;
+  }
+
+  /**
+   * Tier 2 (Fallback): `yt-search` scraper guarded by timeout.
+   */
+  private async searchYouTubeViaYtSearch(
+    query: string,
+    limit: number,
+  ): Promise<UnifiedTrackSearchItem[]> {
+    const searchPromise = ytSearch(query);
+    let timer: NodeJS.Timeout | null = null;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('YOUTUBE_SEARCH_TIMEOUT'));
+      }, YT_FALLBACK_TIMEOUT_MS);
+    });
+
+    let rawResult: Awaited<ReturnType<typeof ytSearch>>;
+    try {
+      rawResult = await Promise.race([searchPromise, timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    const videos = Array.isArray(rawResult?.videos) ? rawResult.videos : [];
+    const items: UnifiedTrackSearchItem[] = [];
+    const seenVideoIds = new Set<string>();
+
     for (const v of videos) {
       if (items.length >= limit) break;
       const videoId = typeof v.videoId === 'string' ? v.videoId.trim() : '';
       const seconds = typeof v.seconds === 'number' ? v.seconds : 0;
 
-      if (!videoId || seconds <= 0 || seconds > MAX_VIDEO_DURATION_SEC) continue;
+      if (
+        !videoId ||
+        seenVideoIds.has(videoId) ||
+        seconds <= 0 ||
+        seconds > MAX_VIDEO_DURATION_SEC
+      ) {
+        continue;
+      }
+      seenVideoIds.add(videoId);
 
-      const title = typeof v.title === 'string' && v.title.trim() ? v.title.trim() : 'YouTube Track';
+      const title =
+        typeof v.title === 'string' && v.title.trim() ? v.title.trim() : 'YouTube Track';
       const artist =
         typeof v.author?.name === 'string' && v.author.name.trim()
           ? v.author.name.trim()
@@ -219,6 +416,34 @@ export class TrackSearchService {
     }
 
     return items;
+  }
+
+  /**
+   * 2-Tier YouTube search: tries InnerTube JSON first; falls back to `yt-search` on failure or 0 items.
+   */
+  async searchYouTube(query: string, limit: number): Promise<UnifiedTrackSearchItem[]> {
+    try {
+      const primaryItems = await this.searchYouTubeViaInnerTube(query, limit);
+      if (primaryItems.length > 0) {
+        return primaryItems;
+      }
+      console.warn(
+        `[TrackSearch] YouTube InnerTube returned 0 items for "${query}", falling back to yt-search`,
+      );
+    } catch (innerTubeErr) {
+      const reason = innerTubeErr instanceof Error ? innerTubeErr.message : String(innerTubeErr);
+      console.warn(
+        `[TrackSearch] YouTube InnerTube failed, falling back to yt-search: ${reason}`,
+      );
+    }
+
+    try {
+      return await this.searchYouTubeViaYtSearch(query, limit);
+    } catch (fallbackErr) {
+      const reason = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      console.warn(`[TrackSearch] YouTube fallback yt-search failed: ${reason}`);
+      throw fallbackErr;
+    }
   }
 
   async getSoundCloudClientId(): Promise<string> {

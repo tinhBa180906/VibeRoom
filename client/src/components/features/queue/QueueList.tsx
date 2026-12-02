@@ -30,6 +30,7 @@ import {
   Loader2,
   Music,
   Plus,
+  RefreshCw,
   Repeat,
   Search,
   Trash2,
@@ -329,7 +330,7 @@ export function QueueList({
     triggerQueueToast(msg);
   };
 
-  // Debounce 450ms for text search queries
+  // Debounce 600ms for text search queries
   useEffect(() => {
     if (!isKeywordMode) {
       const clearTimer = setTimeout(() => setDebouncedKeyword(''), 0);
@@ -337,7 +338,7 @@ export function QueueList({
     }
     const timer = setTimeout(() => {
       setDebouncedKeyword(trimmedInput);
-    }, 450);
+    }, 600);
     return () => clearTimeout(timer);
   }, [trimmedInput, isKeywordMode]);
 
@@ -345,6 +346,8 @@ export function QueueList({
     data: searchData,
     isLoading: searchLoading,
     isFetching: searchFetching,
+    isError: searchQueryError,
+    refetch: refetchSearch,
   } = useQuery({
     queryKey: ['track-search', debouncedKeyword, searchSource],
     queryFn: ({ signal }) =>
@@ -488,6 +491,10 @@ export function QueueList({
   const searchItems = searchData?.items ?? [];
   const isWaitingSearch =
     isKeywordMode && (debouncedKeyword !== trimmedInput || searchLoading || searchFetching);
+  const isYouTubeSourceError =
+    searchQueryError || searchData?.sourcesStatus.youtube === 'error';
+  const isSoundCloudSourceError =
+    searchQueryError || searchData?.sourcesStatus.soundcloud === 'error';
 
   return (
     <div className="flex h-full flex-col min-h-0">
@@ -656,18 +663,66 @@ export function QueueList({
               ))}
             </div>
           ) : searchItems.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/[0.1] bg-white/[0.02] p-6 text-center space-y-2">
-              <p className="text-xs font-medium text-white/75">
-                Không tìm thấy kết quả phù hợp cho &ldquo;{debouncedKeyword}&rdquo;
-              </p>
-              <p className="text-[11px] text-white/45">
-                {searchData?.sourcesStatus.soundcloud === 'error' && searchSource === 'soundcloud'
-                  ? 'Nguồn SoundCloud đang phản hồi chậm — hãy thử chuyển sang tab Tất cả hoặc YouTube.'
-                  : 'Hãy thử gõ tên bài hát kèm nghệ sĩ hoặc dán trực tiếp đường dẫn nhạc.'}
-              </p>
-            </div>
+            (searchSource === 'youtube' && isYouTubeSourceError) ||
+            (searchSource === 'all' && isYouTubeSourceError) ||
+            (searchSource === 'soundcloud' && isSoundCloudSourceError) ? (
+              <div className="rounded-xl border border-dashed border-white/[0.14] bg-white/[0.03] p-6 text-center space-y-3">
+                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full bg-amber-500/10 ring-1 ring-amber-400/25 text-amber-300">
+                  <AlertCircle className="h-4 w-4" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-white/85">
+                    {searchSource === 'soundcloud'
+                      ? 'Không thể kết nối tìm kiếm SoundCloud lúc này'
+                      : 'Không thể kết nối tìm kiếm YouTube lúc này'}
+                  </p>
+                  <p className="text-[11px] text-white/45">
+                    Nguồn tìm kiếm tạm phản hồi chậm — nhấn thử lại hoặc dán trực tiếp đường dẫn nhạc.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refetchSearch()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.1] px-3.5 py-1.5 text-xs font-medium text-white transition-all hover:bg-white hover:text-zinc-950 active:scale-95 cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Thử lại
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-white/[0.1] bg-white/[0.02] p-6 text-center space-y-2">
+                <p className="text-xs font-medium text-white/75">
+                  Không tìm thấy kết quả phù hợp cho &ldquo;{debouncedKeyword}&rdquo;
+                </p>
+                <p className="text-[11px] text-white/45">
+                  Hãy thử gõ tên bài hát kèm nghệ sĩ hoặc dán trực tiếp đường dẫn nhạc.
+                </p>
+              </div>
+            )
           ) : (
-            searchItems.map((track) => {
+            <>
+              {searchSource === 'all' && (isYouTubeSourceError || isSoundCloudSourceError) && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/20 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-100/90 backdrop-blur-md">
+                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <span className="truncate">
+                      {isYouTubeSourceError
+                        ? 'Nguồn YouTube tạm gián đoạn'
+                        : 'Nguồn SoundCloud tạm gián đoạn'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void refetchSearch()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10.5px] font-medium text-white transition-colors hover:bg-white hover:text-zinc-950 cursor-pointer"
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" />
+                    Thử lại
+                  </button>
+                </div>
+              )}
+
+              {searchItems.map((track) => {
               const isAdded = recentlyAddedIds.has(track.id);
               const thumbBroken = failedThumbIds.has(track.id);
               const durText = formatDuration(track.durationSec);
@@ -740,7 +795,8 @@ export function QueueList({
                   </button>
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </ScrollArea>
       ) : view === 'presets' ? (
