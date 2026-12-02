@@ -57,6 +57,7 @@ export interface MediaStageProps {
   onToggleZenMode: () => void;
   onToggleLyrics?: () => void;
   onTogglePip?: () => void;
+  onDisplayModeChange?: (mode: 'artwork' | 'video') => void;
   onHostSync: (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => void;
   onSkip: () => void;
   onTrackEnded?: (trackId: string) => void;
@@ -122,6 +123,7 @@ export function MediaStage({
   onToggleZenMode,
   onToggleLyrics,
   onTogglePip,
+  onDisplayModeChange,
   onHostSync,
   onSkip,
   onTrackEnded,
@@ -491,9 +493,9 @@ export function MediaStage({
     >
       {/* Left Column: Clean 16:9 Stage + Luminous Waveform Console */}
       <div className="group/stage relative flex w-full min-w-0 min-h-0 flex-col gap-2.5">
-        {/* Main 16:9 Showcase Wrapper with Vivid Ambilight Edge-Bleed Halo */}
+        {/* Main 16:9 Showcase Wrapper (Zero ambient bleed in Video mode; seamless bleed in Focus Artwork mode) */}
         <div className="relative w-full min-h-0">
-          {safeArtworkUrl && (
+          {!showVideoSurface && safeArtworkUrl && (
             <img
               src={safeArtworkUrl}
               alt=""
@@ -502,14 +504,25 @@ export function MediaStage({
               onError={markArtworkFallback}
               className={cn(
                 'pointer-events-none select-none absolute -inset-10 h-[calc(100%+5rem)] w-[calc(100%+5rem)] rounded-3xl object-cover',
-                'blur-[65px] saturate-[1.9] will-change-transform transition-all duration-1000',
-                isPlaying ? 'opacity-85' : 'opacity-55',
+                zenMode
+                  ? 'blur-[85px] saturate-[1.75] will-change-transform transition-all duration-1000'
+                  : 'blur-[65px] saturate-[1.9] will-change-transform transition-all duration-1000',
+                isPlaying ? (zenMode ? 'opacity-70' : 'opacity-85') : 'opacity-48',
               )}
             />
           )}
 
-          {/* 16:9 Clean Glass Stage (height-clamped to dvh so ReactionBar never clips on laptop screens) */}
-          <div className="relative aspect-video w-full max-h-[calc(100dvh-256px)] min-h-[176px] overflow-hidden rounded-2xl bg-black/55 ring-1 ring-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl">
+          {/* 16:9 Clean Glass Stage (pure dark cinema in Video mode; soft seamless frame in Focus Artwork mode) */}
+          <div
+            className={cn(
+              'relative aspect-video w-full max-h-[calc(100dvh-256px)] min-h-[176px] overflow-hidden rounded-2xl transition-all duration-500',
+              showVideoSurface
+                ? 'bg-[#07080d] ring-1 ring-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.78)]'
+                : zenMode
+                  ? 'bg-white/[0.015] ring-1 ring-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.26)] backdrop-blur-md'
+                  : 'bg-black/50 ring-1 ring-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl',
+            )}
+          >
             {/* SoundCloud Invisible Audio Bridge */}
             {currentTrack && isSoundCloud && (
               <SoundCloudAudioBridge
@@ -707,12 +720,20 @@ export function MediaStage({
                     onLoad={handleAuxiliaryArtworkLoad}
                     onError={markArtworkFallback}
                     className={cn(
-                      'pointer-events-none select-none absolute inset-0 h-full w-full object-cover blur-2xl opacity-45 saturate-150',
+                      'pointer-events-none select-none absolute inset-0 h-full w-full object-cover blur-2xl saturate-150 transition-opacity duration-700',
+                      zenMode ? 'opacity-32' : 'opacity-45',
                       isUsingHqFallback ? 'scale-[1.35]' : 'scale-110',
                     )}
                   />
                 )}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/30" />
+                <div
+                  className={cn(
+                    'pointer-events-none absolute inset-0 bg-gradient-to-t transition-opacity duration-500',
+                    zenMode
+                      ? 'from-black/35 via-transparent to-black/10'
+                      : 'from-black/70 via-black/20 to-black/30',
+                  )}
+                />
 
                 {currentTrack ? (
                   <div
@@ -723,10 +744,14 @@ export function MediaStage({
                       style={{
                         aspectRatio: String(effectiveArtworkRatio),
                         height: `min(var(--art-max-h), calc(82cqw / ${effectiveArtworkRatio}))`,
+                        boxShadow:
+                          '0 28px 70px -16px rgba(0, 0, 0, 0.72), 0 0 60px -18px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.28)',
                       }}
                       className={cn(
-                        'group/artwork relative overflow-hidden rounded-2xl ring-1 ring-white/[0.14] shadow-[0_20px_56px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out',
-                        isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90',
+                        'group/artwork relative overflow-hidden rounded-2xl ring-1 ring-white/[0.15] transition-all duration-500 ease-out',
+                        isPlaying
+                          ? 'scale-100 saturate-100 opacity-100'
+                          : 'scale-[0.96] saturate-[0.88] opacity-95',
                       )}
                     >
                       {safeArtworkUrl ? (
@@ -753,7 +778,7 @@ export function MediaStage({
 
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                        className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
                       />
 
                       {/* Subtle Hover-Only Aspect Ratio Switcher Pill */}
@@ -1041,7 +1066,11 @@ export function MediaStage({
                           displayMode === 'video' ? 'Chuyển sang Ảnh bìa' : 'Chuyển sang Video'
                         }
                         onClick={() =>
-                          setDisplayMode((m) => (m === 'video' ? 'artwork' : 'video'))
+                          setDisplayMode((m) => {
+                            const next = m === 'video' ? 'artwork' : 'video';
+                            onDisplayModeChange?.(next);
+                            return next;
+                          })
                         }
                       >
                         {displayMode === 'video' ? (

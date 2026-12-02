@@ -5,9 +5,13 @@ import { GetLyricsQuery } from '../validators/lyrics.validator';
 export class LyricsController {
   async getLyrics(req: Request, res: Response): Promise<void> {
     const query = req.validated?.query as GetLyricsQuery;
+    const resolvedTitle = (query.title || query.q || '').trim();
+    const resolvedDuration = query.duration ?? query.durationSec;
+
     const lyrics = await lyricsService.getLyrics({
-      title: query.title,
-      durationSec: query.durationSec,
+      title: resolvedTitle,
+      artist: query.artist,
+      durationSec: resolvedDuration,
       customQuery: query.query,
     });
 

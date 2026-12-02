@@ -151,6 +151,7 @@ export function RoomPage() {
   const [inviteInput, setInviteInput] = useState(inviteCodeParam);
   const [zenMode, setZenMode] = useState(false);
   const [focusLyricsOpen, setFocusLyricsOpen] = useState(true);
+  const [stageDisplayMode, setStageDisplayMode] = useState<'artwork' | 'video'>('artwork');
   const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
   const [copied, setCopied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -903,6 +904,7 @@ export function RoomPage() {
           onToggleZenMode={() => setZenMode((v) => !v)}
           onToggleLyrics={() => setFocusLyricsOpen((v) => !v)}
           onTogglePip={() => void toggleCompanion()}
+          onDisplayModeChange={setStageDisplayMode}
           onHostSync={handleHostSync}
           onSkip={handleSkipTrack}
           onTrackEnded={handleTrackEnded}
@@ -964,11 +966,22 @@ export function RoomPage() {
     </Tabs>
   );
 
+  const isVideoStageActive =
+    stageDisplayMode === 'video' &&
+    Boolean(currentTrack && currentTrack.sourceType !== 'SOUNDCLOUD');
+
   return (
     <>
       <RoomLayout
         style={buildAccentCssVariables(artworkAccent)}
-        backdrop={<AmbientBackdrop thumbnailUrl={resolvedArtworkUrl} isPlaying={isPlayingVisual} />}
+        backdrop={
+          <AmbientBackdrop
+            thumbnailUrl={resolvedArtworkUrl}
+            isPlaying={isPlayingVisual}
+            suppressAmbient={isVideoStageActive}
+            seamlessBleed={zenMode && !isVideoStageActive}
+          />
+        }
         mainStage={mainStage}
         collaborationPanel={collaborationPanel}
         zenMode={zenMode}

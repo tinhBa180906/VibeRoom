@@ -4,7 +4,12 @@ import { cn } from '@/lib/utils';
 export interface AmbientBackdropProps {
   thumbnailUrl?: string | null;
   isPlaying: boolean;
+  suppressAmbient?: boolean;
+  seamlessBleed?: boolean;
 }
+
+const FILM_GRAIN_SVG_DATA_URI =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E";
 
 function getFallbackYouTubeThumb(url: string): string | null {
   if (url.includes('/maxresdefault.jpg')) {
@@ -13,8 +18,23 @@ function getFallbackYouTubeThumb(url: string): string | null {
   return null;
 }
 
-export function AmbientBackdrop({ thumbnailUrl, isPlaying }: AmbientBackdropProps) {
+export function AmbientBackdrop({
+  thumbnailUrl,
+  isPlaying,
+  suppressAmbient = false,
+  seamlessBleed = false,
+}: AmbientBackdropProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  // Video mode stays strictly clean dark cinema without any ambient glow or grain
+  if (suppressAmbient) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none fixed inset-0 z-0 overflow-hidden bg-[#07070c]"
+      />
+    );
+  }
 
   const effectiveUrl =
     thumbnailUrl && failedUrl === thumbnailUrl
@@ -26,7 +46,7 @@ export function AmbientBackdrop({ thumbnailUrl, isPlaying }: AmbientBackdropProp
       aria-hidden="true"
       className="pointer-events-none select-none fixed inset-0 z-0 overflow-hidden bg-[#07070c]"
     >
-      {/* Layer 1: Vivid GPU-accelerated Blurred Artwork or Soft Mesh */}
+      {/* Layer 1: Vivid GPU-accelerated Blurred Artwork diffusing across Stage & Lyrics */}
       {effectiveUrl ? (
         <img
           key={effectiveUrl}
@@ -49,17 +69,30 @@ export function AmbientBackdrop({ thumbnailUrl, isPlaying }: AmbientBackdropProp
           }}
           className={cn(
             'h-full w-full object-cover will-change-transform transition-all duration-1000 ease-out',
-            'blur-[95px] saturate-[1.85]',
-            isPlaying ? 'scale-125 opacity-75' : 'scale-115 opacity-55',
+            seamlessBleed ? 'blur-[115px] saturate-[1.75]' : 'blur-[95px] saturate-[1.85]',
+            isPlaying ? 'scale-125 opacity-75' : 'scale-115 opacity-52',
           )}
         />
       ) : (
-        <div className="h-full w-full will-change-transform bg-[radial-gradient(circle_at_25%_20%,rgba(124,92,255,0.2),transparent_52%),radial-gradient(circle_at_78%_75%,rgba(245,158,11,0.12),transparent_52%)]" />
+        <div className="h-full w-full will-change-transform bg-[radial-gradient(circle_at_25%_20%,rgba(124,92,255,0.18),transparent_54%),radial-gradient(circle_at_78%_75%,rgba(245,158,11,0.11),transparent_54%)]" />
       )}
 
-      {/* Layer 2: Light Edge Vignette & Subtle Scrim so colors shine through */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_38%,rgba(7,7,12,0.72)_96%)]" />
+      {/* Layer 2: Soft Radial Vignette (gentler in Focus Mode so color bleeds seamlessly into Lyrics) */}
+      <div
+        className={cn(
+          'absolute inset-0 transition-opacity duration-700',
+          seamlessBleed
+            ? 'bg-[radial-gradient(ellipse_at_44%_50%,transparent_44%,rgba(7,7,12,0.62)_98%)]'
+            : 'bg-[radial-gradient(ellipse_at_center,transparent_38%,rgba(7,7,12,0.72)_96%)]',
+        )}
+      />
       <div className="absolute inset-0 bg-[#07070c]/20" />
+
+      {/* Layer 3: Ultra-Fine Film Grain SVG Overlay (eliminates dark gradient banding) */}
+      <div
+        style={{ backgroundImage: `url("${FILM_GRAIN_SVG_DATA_URI}")` }}
+        className="absolute inset-0 bg-repeat opacity-[0.025] mix-blend-overlay"
+      />
     </div>
   );
 }
