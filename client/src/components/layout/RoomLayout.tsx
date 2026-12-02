@@ -9,6 +9,7 @@ export interface RoomLayoutProps {
   mainStage: React.ReactNode;
   collaborationPanel: React.ReactNode;
   zenMode?: boolean;
+  style?: React.CSSProperties;
   onExitZenMode?: () => void;
   onOpenCreateRoom?: () => void;
 }
@@ -20,6 +21,7 @@ export function RoomLayout({
   mainStage,
   collaborationPanel,
   zenMode = false,
+  style,
   onExitZenMode,
   onOpenCreateRoom,
 }: RoomLayoutProps) {
@@ -38,7 +40,10 @@ export function RoomLayout({
   }, [zenMode, onExitZenMode]);
 
   return (
-    <div className="relative flex h-screen w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row">
+    <div
+      style={style}
+      className="vibe-accent-scope relative flex h-screen w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row"
+    >
       {/* Ambient Backdrop Layer */}
       {backdrop}
 

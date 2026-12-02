@@ -167,7 +167,10 @@ export function WaveformScrubber({
   return (
     <div className="flex items-center gap-3 select-none">
       {/* Elapsed Time */}
-      <span className="w-10 text-right font-mono tabular-nums text-[11px] tracking-wider text-white/55 shrink-0">
+      <span
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+        className="w-10 text-right font-mono tabular-nums text-[11px] tracking-wider text-white/60 shrink-0"
+      >
         {formatWaveformTime(dragRatio !== null ? dragRatio * duration : currentTime)}
       </span>
 
@@ -217,29 +220,50 @@ export function WaveformScrubber({
             idx > hoverBarIdx &&
             idx <= activeBarIdx;
 
+          const isNearPlayhead =
+            isPlayed && !isBackwardDimmed && activeBarIdx - idx <= 3;
+
           // Subtle tactile lift around hovered bar
           const cursorDist = hoverBarIdx >= 0 ? Math.abs(idx - hoverBarIdx) : 99;
           const tactileBoost =
             cursorDist === 0 ? 1.16 : cursorDist === 1 ? 1.09 : cursorDist === 2 ? 1.04 : 1;
           const heightPct = Math.min(100, Math.max(18, Math.round(amp * 100 * tactileBoost)));
 
+          const barDynamicStyle: React.CSSProperties = {
+            height: `${heightPct}%`,
+            ...(isPlayhead
+              ? {
+                  backgroundColor: 'var(--vibe-accent, #ffffff)',
+                  boxShadow:
+                    '0 0 12px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.85), 0 0 4px rgba(255, 255, 255, 0.8)',
+                }
+              : isPlayed && !isBackwardDimmed
+                ? {
+                    background:
+                      'linear-gradient(to top, rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.78), var(--vibe-accent, #ffffff))',
+                    boxShadow: isNearPlayhead
+                      ? '0 0 8px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.65)'
+                      : '0 0 4px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.25)',
+                  }
+                : isBackwardDimmed
+                  ? {
+                      backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.42)',
+                    }
+                  : isForwardPreview
+                    ? {
+                        backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.45)',
+                      }
+                    : undefined),
+          };
+
           return (
             <span
               key={idx}
-              style={{ height: `${heightPct}%` }}
+              style={barDynamicStyle}
               className={cn(
-                'w-[2.5px] sm:w-[3px] rounded-full transition-[height,background-color,opacity,box-shadow] duration-150',
-                isPlayhead && [
-                  'bg-white shadow-[0_0_12px_rgba(255,255,255,0.85)]',
-                  isPlaying && 'animate-playhead-pulse',
-                ],
-                !isPlayhead &&
-                  isPlayed &&
-                  !isBackwardDimmed &&
-                  'bg-white/95 shadow-[0_0_8px_rgba(255,255,255,0.42)]',
-                !isPlayhead && isBackwardDimmed && 'bg-white/55',
-                !isPlayhead && !isPlayed && isForwardPreview && 'bg-white/45',
-                !isPlayhead && !isPlayed && !isForwardPreview && 'bg-white/[0.18]',
+                'w-[2.5px] sm:w-[3px] rounded-full transition-[height,background-color,opacity,box-shadow] duration-200',
+                isPlayhead && isPlaying && 'animate-playhead-pulse',
+                !isPlayhead && !isPlayed && !isForwardPreview && 'bg-white/20',
               )}
             />
           );
@@ -247,7 +271,10 @@ export function WaveformScrubber({
       </div>
 
       {/* Total Duration */}
-      <span className="w-10 font-mono tabular-nums text-[11px] tracking-wider text-white/55 shrink-0">
+      <span
+        style={{ fontVariantNumeric: 'tabular-nums' }}
+        className="w-10 font-mono tabular-nums text-[11px] tracking-wider text-white/60 shrink-0"
+      >
         {formatWaveformTime(duration)}
       </span>
     </div>

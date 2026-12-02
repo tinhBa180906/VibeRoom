@@ -64,6 +64,7 @@ import {
   Tooltip,
 } from '@/components/ui';
 import { getApiErrorCode, getApiErrorMessage } from '@/services/api';
+import { buildAccentCssVariables, useArtworkAccent } from '@/hooks/useArtworkAccent';
 import { useDeskCompanionPiP } from '@/hooks/useDeskCompanionPiP';
 import { usePlayerClockStore } from '@/hooks/useSyncedLyrics';
 import { roomService } from '@/services/room.service';
@@ -125,6 +126,7 @@ export function RoomPage() {
     playbackState,
     pomodoroState,
     queueItems,
+    previousTrack,
     messages,
     floatingReactions,
     toastError,
@@ -161,6 +163,15 @@ export function RoomPage() {
     pipContainer,
     toggleCompanion,
   } = useDeskCompanionPiP();
+
+  const currentTrack =
+    queueItems.find((q) => q.id === playbackState.trackId) ??
+    queueItems.find((q) => q.status === 'PLAYING') ??
+    queueItems.find((q) => q.status === 'WAITING') ??
+    null;
+
+  const resolvedArtworkUrl = deriveArtworkUrl(currentTrack);
+  const artworkAccent = useArtworkAccent(resolvedArtworkUrl, currentTrack?.trackUrl);
   const [reportTarget, setReportTarget] = useState<{
     targetType: 'USER' | 'ROOM';
     targetId: string;
@@ -447,15 +458,41 @@ export function RoomPage() {
 
   const activeParticipants = participants.length > 0 ? participants : initialRoom.participants;
   const activeIsHost = liveRoom ? isHost : initialRoom.isHost;
-
-  const currentTrack =
-    queueItems.find((q) => q.id === playbackState.trackId) ??
-    queueItems.find((q) => q.status === 'PLAYING') ??
-    queueItems.find((q) => q.status === 'WAITING') ??
-    null;
-
-  const resolvedArtworkUrl = deriveArtworkUrl(currentTrack);
   const isPlayingVisual = playbackState.status === 'PLAYING' && Boolean(currentTrack);
+
+  const waitingTracks = currentTrack
+    ? queueItems.filter((q) => q.id !== currentTrack.id)
+    : [];
+
+  const rawNextTrack = waitingTracks[0] ?? null;
+  const coverFlowNextTrack =
+    currentTrack &&
+    rawNextTrack &&
+    rawNextTrack.id !== currentTrack.id &&
+    rawNextTrack.trackUrl !== currentTrack.trackUrl
+      ? rawNextTrack
+      : null;
+
+  const candidatePrevTrack =
+    previousTrack &&
+    currentTrack &&
+    previousTrack.id !== currentTrack.id &&
+    previousTrack.trackUrl !== currentTrack.trackUrl
+      ? previousTrack
+      : waitingTracks.length >= 2
+        ? waitingTracks[waitingTracks.length - 1]
+        : null;
+
+  const coverFlowPrevTrack =
+    currentTrack &&
+    candidatePrevTrack &&
+    candidatePrevTrack.id !== currentTrack.id &&
+    candidatePrevTrack.trackUrl !== currentTrack.trackUrl &&
+    (!coverFlowNextTrack ||
+      (candidatePrevTrack.id !== coverFlowNextTrack.id &&
+        candidatePrevTrack.trackUrl !== coverFlowNextTrack.trackUrl))
+      ? candidatePrevTrack
+      : null;
 
   // --- Socket Emitters ---
 
@@ -879,6 +916,8 @@ export function RoomPage() {
       <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6 gap-4">
         <MediaStage
           currentTrack={currentTrack}
+          prevTrack={coverFlowPrevTrack}
+          nextTrack={coverFlowNextTrack}
           resolvedArtworkUrl={resolvedArtworkUrl}
           playbackState={playbackState}
           isHost={activeIsHost}
@@ -953,6 +992,7 @@ export function RoomPage() {
   return (
     <>
       <RoomLayout
+        style={buildAccentCssVariables(artworkAccent)}
         backdrop={<AmbientBackdrop thumbnailUrl={resolvedArtworkUrl} isPlaying={isPlayingVisual} />}
         mainStage={mainStage}
         collaborationPanel={collaborationPanel}

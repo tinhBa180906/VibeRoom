@@ -47,6 +47,8 @@ import { WaveformScrubber } from './WaveformScrubber';
 
 export interface MediaStageProps {
   currentTrack: RealtimeQueueItem | null;
+  prevTrack?: RealtimeQueueItem | null;
+  nextTrack?: RealtimeQueueItem | null;
   resolvedArtworkUrl: string | null;
   playbackState: PlaybackState;
   isHost: boolean;
@@ -110,8 +112,112 @@ function ConsoleUtilityButton({
   );
 }
 
+interface CoverFlowWingCardProps {
+  track: RealtimeQueueItem;
+  side: 'prev' | 'next';
+}
+
+function CoverFlowWingCard({ track, side }: CoverFlowWingCardProps) {
+  const [fallbackTrackUrl, setFallbackTrackUrl] = useState<string | null>(null);
+
+  const candidates = getArtworkCandidates(track.trackUrl, track.thumbnailUrl, track.sourceType);
+  const switchedToFallback = Boolean(
+    fallbackTrackUrl === track.trackUrl && candidates.fallback,
+  );
+  const safeUrl = switchedToFallback ? candidates.fallback : candidates.primary;
+  const usingHqFallback = switchedToFallback || isYouTubeHqFallbackUrl(safeUrl);
+
+  const markFallback = () => {
+    if (candidates.fallback && fallbackTrackUrl !== track.trackUrl) {
+      setFallbackTrackUrl(track.trackUrl);
+    }
+  };
+
+  const handleLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    if (
+      !switchedToFallback &&
+      e.currentTarget.naturalWidth <= 120 &&
+      safeUrl?.includes('/maxresdefault.jpg')
+    ) {
+      markFallback();
+    }
+  };
+
+  const isNext = side === 'next';
+
+  return (
+    <div
+      key={track.id}
+      className={cn(
+        'group/wing relative flex flex-col items-center cursor-default select-none animate-coverflow-enter',
+        isNext ? 'justify-self-start' : 'justify-self-end',
+      )}
+    >
+      <div
+        style={{
+          aspectRatio: '1',
+          height: 'min(calc(var(--art-max-h) * 0.7), 15.5cqw)',
+        }}
+        className={cn(
+          'relative overflow-hidden rounded-xl bg-white/[0.04] shadow-[0_14px_36px_rgba(0,0,0,0.52)] transition-all duration-300 ease-out',
+          isNext
+            ? '[transform:perspective(1000px)_rotateY(-18deg)_scale(0.86)] hover:[transform:perspective(1000px)_rotateY(-10deg)_scale(0.92)] opacity-40 hover:opacity-75 blur-[0.75px] hover:blur-0 ring-1 ring-white/15 hover:ring-white/25'
+            : '[transform:perspective(1000px)_rotateY(18deg)_scale(0.86)] hover:[transform:perspective(1000px)_rotateY(10deg)_scale(0.92)] opacity-30 hover:opacity-65 blur-[1px] hover:blur-0 ring-1 ring-white/10 hover:ring-white/20',
+        )}
+      >
+        {safeUrl ? (
+          <img
+            src={safeUrl}
+            alt={track.trackTitle}
+            loading="lazy"
+            draggable={false}
+            onLoad={handleLoad}
+            onError={markFallback}
+            className={cn(
+              'h-full w-full object-cover object-center transition-transform duration-300',
+              usingHqFallback && 'scale-[1.35]',
+            )}
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-white/[0.05]">
+            <Disc3 className="h-7 w-7 text-white/45" />
+          </div>
+        )}
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-t from-black/45 via-transparent to-white/[0.06]"
+        />
+      </div>
+
+      {/* Hover-Only Preview Label (non-interactive, prevents accidental skip) */}
+      <div className="pointer-events-none absolute -bottom-7 left-1/2 z-30 flex -translate-x-1/2 translate-y-1 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-black/75 px-2.5 py-0.5 text-[10px] text-white/90 opacity-0 backdrop-blur-md shadow-lg transition-all duration-200 group-hover/wing:translate-y-0 group-hover/wing:opacity-100">
+        <span
+          style={
+            isNext
+              ? { color: 'var(--vibe-accent, #ffffff)' }
+              : undefined
+          }
+          className={cn(
+            'font-semibold uppercase tracking-wider text-[9px]',
+            !isNext && 'text-white/55',
+          )}
+        >
+          {isNext ? 'Tiếp theo' : 'Vừa phát'}
+        </span>
+        <span className="text-white/30">·</span>
+        <span className="max-w-[136px] truncate font-medium text-white/90">
+          {track.trackTitle}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function MediaStage({
   currentTrack,
+  prevTrack = null,
+  nextTrack = null,
   resolvedArtworkUrl,
   playbackState,
   isHost,
@@ -716,61 +822,86 @@ export function MediaStage({
 
                 {currentTrack ? (
                   <div
-                    style={{
-                      aspectRatio: String(effectiveArtworkRatio),
-                      height: `min(var(--art-max-h), calc(82cqw / ${effectiveArtworkRatio}))`,
-                    }}
                     className={cn(
-                      'group/artwork relative z-10 overflow-hidden rounded-2xl ring-1 ring-white/[0.14] shadow-[0_20px_56px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out',
-                      isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90',
+                      'coverflow-stage relative z-10 [perspective:1000px]',
+                      effectiveArtworkRatio <= 1.98 &&
+                        Boolean(prevTrack || nextTrack) &&
+                        'coverflow-stage-active',
                     )}
                   >
-                    {safeArtworkUrl ? (
-                      <img
-                        src={safeArtworkUrl}
-                        alt={currentTrack.trackTitle}
-                        onLoad={handlePrimaryArtworkLoad}
-                        onError={markArtworkFallback}
-                        style={{
-                          transform: artworkZoom > 1 ? `scale(${artworkZoom})` : undefined,
-                        }}
-                        className="h-full w-full object-cover object-center transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
-                        <Disc3
-                          className={cn(
-                            'h-12 w-12 text-white/70',
-                            isPlaying && 'animate-spin',
-                          )}
-                        />
-                      </div>
-                    )}
+                    {/* Left Wing: Recently Played Track */}
+                    <div className="coverflow-wing relative z-10 items-center justify-end min-w-0">
+                      {prevTrack && effectiveArtworkRatio <= 1.98 ? (
+                        <CoverFlowWingCard track={prevTrack} side="prev" />
+                      ) : null}
+                    </div>
 
+                    {/* Center Hero: Universal Adaptive Artwork Frame */}
                     <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-                    />
+                      key={currentTrack.id}
+                      style={{
+                        aspectRatio: String(effectiveArtworkRatio),
+                        height: `min(var(--art-max-h), calc(82cqw / ${effectiveArtworkRatio}))`,
+                      }}
+                      className={cn(
+                        'group/artwork relative z-20 overflow-hidden rounded-2xl ring-1 ring-white/[0.14] shadow-[0_20px_56px_rgba(0,0,0,0.6)] transition-all duration-300 ease-out animate-coverflow-enter',
+                        isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90',
+                      )}
+                    >
+                      {safeArtworkUrl ? (
+                        <img
+                          src={safeArtworkUrl}
+                          alt={currentTrack.trackTitle}
+                          onLoad={handlePrimaryArtworkLoad}
+                          onError={markArtworkFallback}
+                          style={{
+                            transform: artworkZoom > 1 ? `scale(${artworkZoom})` : undefined,
+                          }}
+                          className="h-full w-full object-cover object-center transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
+                          <Disc3
+                            className={cn(
+                              'h-12 w-12 text-white/70',
+                              isPlaying && 'animate-spin',
+                            )}
+                          />
+                        </div>
+                      )}
 
-                    {/* Subtle Hover-Only Aspect Ratio Switcher Pill */}
-                    {safeArtworkUrl && (
-                      <div className="absolute bottom-2 right-2 z-20 opacity-0 transition-opacity duration-200 group-hover/artwork:opacity-100 focus-within:opacity-100">
-                        <Tooltip
-                          side="top"
-                          content={`Tỷ lệ khung ảnh: ${ARTWORK_PRESET_LABELS[activeCropPreset]} (nhấn để đổi)`}
-                        >
-                          <button
-                            type="button"
-                            onClick={handleCycleCropPreset}
-                            aria-label={`Đổi tỷ lệ ảnh bìa (hiện tại: ${ARTWORK_PRESET_LABELS[activeCropPreset]})`}
-                            className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white/90 backdrop-blur-md shadow-md transition-colors hover:border-white/35 hover:bg-black/80 hover:text-white cursor-pointer"
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      />
+
+                      {/* Subtle Hover-Only Aspect Ratio Switcher Pill */}
+                      {safeArtworkUrl && (
+                        <div className="absolute bottom-2 right-2 z-20 opacity-0 transition-opacity duration-200 group-hover/artwork:opacity-100 focus-within:opacity-100">
+                          <Tooltip
+                            side="top"
+                            content={`Tỷ lệ khung ảnh: ${ARTWORK_PRESET_LABELS[activeCropPreset]} (nhấn để đổi)`}
                           >
-                            <Crop className="h-2.5 w-2.5 text-white/75" />
-                            <span>{ARTWORK_PRESET_LABELS[activeCropPreset]}</span>
-                          </button>
-                        </Tooltip>
-                      </div>
-                    )}
+                            <button
+                              type="button"
+                              onClick={handleCycleCropPreset}
+                              aria-label={`Đổi tỷ lệ ảnh bìa (hiện tại: ${ARTWORK_PRESET_LABELS[activeCropPreset]})`}
+                              className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white/90 backdrop-blur-md shadow-md transition-colors hover:border-white/35 hover:bg-black/80 hover:text-white cursor-pointer"
+                            >
+                              <Crop className="h-2.5 w-2.5 text-white/75" />
+                              <span>{ARTWORK_PRESET_LABELS[activeCropPreset]}</span>
+                            </button>
+                          </Tooltip>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Wing: Up Next (#01 FIFO) Track */}
+                    <div className="coverflow-wing relative z-10 items-center justify-start min-w-0">
+                      {nextTrack && effectiveArtworkRatio <= 1.98 ? (
+                        <CoverFlowWingCard track={nextTrack} side="next" />
+                      ) : null}
+                    </div>
                   </div>
                 ) : (
                   <div className="relative z-10 flex flex-col items-center gap-2.5 text-white/60">
@@ -917,14 +1048,31 @@ export function MediaStage({
               </Tooltip>
 
               <Tooltip content={isHost ? (isPlaying ? 'Tạm dừng' : 'Phát nhạc') : controlDisabledTip}>
-                <span>
+                <span className="relative inline-flex items-center justify-center">
+                  {isPlaying && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.34)',
+                      }}
+                      className="pointer-events-none absolute -inset-2 rounded-full blur-md transition-colors duration-700"
+                    />
+                  )}
                   <button
                     type="button"
                     disabled={!isHost || !currentTrack}
                     onClick={handleTogglePlay}
                     aria-label={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
+                    style={
+                      isPlaying
+                        ? {
+                            boxShadow:
+                              '0 0 26px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.36), 0 0 12px rgba(255, 255, 255, 0.3)',
+                          }
+                        : undefined
+                    }
                     className={cn(
-                      'flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-zinc-950 transition-all duration-200 hover:scale-105 active:scale-95 shadow-[0_0_24px_rgba(255,255,255,0.35)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100',
+                      'relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-zinc-950 transition-[transform,box-shadow] duration-500 hover:scale-105 active:scale-95 shadow-[0_0_22px_rgba(255,255,255,0.28)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100',
                       isPlaying && 'ring-4 ring-white/15',
                     )}
                   >

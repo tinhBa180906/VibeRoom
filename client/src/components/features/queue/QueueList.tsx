@@ -889,16 +889,30 @@ export function QueueList({
               {playingItem && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between px-0.5 text-[10.5px] font-medium text-white/50">
-                    <span className="inline-flex items-center gap-1.5 text-white/80">
+                    <span className="inline-flex items-center gap-1.5 text-white/85">
                       <span className="inline-flex h-2.5 items-end gap-[1.5px]" aria-hidden="true">
-                        <span className="h-2 w-[1.5px] rounded-full bg-white animate-eq-bar" />
                         <span
-                          style={{ animationDelay: '0.18s' }}
-                          className="h-2.5 w-[1.5px] rounded-full bg-white animate-eq-bar"
+                          style={{
+                            backgroundColor: 'var(--vibe-accent, #ffffff)',
+                            boxShadow: '0 0 6px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.6)',
+                          }}
+                          className="h-2 w-[1.5px] rounded-full transition-colors duration-700 animate-eq-bar"
                         />
                         <span
-                          style={{ animationDelay: '0.35s' }}
-                          className="h-1.5 w-[1.5px] rounded-full bg-white animate-eq-bar"
+                          style={{
+                            animationDelay: '0.18s',
+                            backgroundColor: 'var(--vibe-accent, #ffffff)',
+                            boxShadow: '0 0 6px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.6)',
+                          }}
+                          className="h-2.5 w-[1.5px] rounded-full transition-colors duration-700 animate-eq-bar"
+                        />
+                        <span
+                          style={{
+                            animationDelay: '0.35s',
+                            backgroundColor: 'var(--vibe-accent, #ffffff)',
+                            boxShadow: '0 0 6px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.6)',
+                          }}
+                          className="h-1.5 w-[1.5px] rounded-full transition-colors duration-700 animate-eq-bar"
                         />
                       </span>
                       Đang phát hiện tại
@@ -923,7 +937,14 @@ export function QueueList({
                         : null;
 
                     return (
-                      <div className="flex items-center gap-2.5 rounded-xl border border-white/25 bg-white/[0.09] p-2.5 shadow-[0_6px_20px_rgba(0,0,0,0.3)]">
+                      <div
+                        style={{
+                          borderColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.28)',
+                          boxShadow:
+                            '0 6px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.14)',
+                        }}
+                        className="flex items-center gap-2.5 rounded-xl border bg-white/[0.08] p-2.5 transition-[border-color,box-shadow] duration-700"
+                      >
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/15">
                           {thumbUrl ? (
                             <img
