@@ -42,7 +42,7 @@ export function RoomLayout({
   return (
     <div
       style={style}
-      className="vibe-accent-scope relative flex h-screen w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row"
+      className="vibe-accent-scope relative flex h-dvh w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row"
     >
       {/* Ambient Backdrop Layer */}
       {backdrop}
@@ -95,10 +95,10 @@ export function RoomLayout({
         <div className="w-8" />
       </div>
 
-      {/* Column 2: Main Stage (Flexible) */}
+      {/* Column 2: Main Stage (Flexible, single-viewport locked on desktop) */}
       <main
         className={cn(
-          'relative z-10 flex-1 min-w-0 min-h-0 flex-col overflow-y-auto',
+          'relative z-10 flex-1 min-w-0 min-h-0 flex-col overflow-y-auto lg:overflow-hidden',
           mobileTab === 'stage' ? 'flex' : 'hidden lg:flex',
         )}
       >

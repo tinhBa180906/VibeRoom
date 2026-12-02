@@ -163,7 +163,6 @@ interface RoomStoreState {
   playbackState: PlaybackState;
   pomodoroState: PomodoroState;
   queueItems: RealtimeQueueItem[];
-  previousTrack: RealtimeQueueItem | null;
   messages: RealtimeMessage[];
   floatingReactions: FloatingReactionItem[];
   toastError: string | null;
@@ -223,20 +222,6 @@ function syncMySpatialSeat(presences: RoomPresence[], currentUserId?: string): v
   }
 }
 
-function resolveActiveTrackFromStore(
-  queueItems: RealtimeQueueItem[],
-  playbackState: PlaybackState,
-): RealtimeQueueItem | null {
-  return (
-    (playbackState.trackId
-      ? queueItems.find((q) => q.id === playbackState.trackId)
-      : undefined) ??
-    queueItems.find((q) => q.status === 'PLAYING') ??
-    queueItems.find((q) => q.status === 'WAITING') ??
-    null
-  );
-}
-
 export const useRoomStore = create<RoomStoreState>((set) => ({
   connectionStatus: 'idle',
   room: null,
@@ -247,7 +232,6 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
   playbackState: { ...initialPlayback, status: 'PAUSED' },
   pomodoroState: initialPomodoro,
   queueItems: [],
-  previousTrack: null,
   messages: [],
   floatingReactions: [],
   toastError: null,
@@ -261,7 +245,7 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
     const nextPresences = payload.presences ?? [];
     syncMySpatialSeat(nextPresences, currentUserId);
 
-    set((state) => ({
+    set({
       room: payload.room,
       participants: payload.participants,
       presences: nextPresences,
@@ -270,9 +254,8 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
       playbackState: payload.playbackState,
       pomodoroState: payload.pomodoroState,
       queueItems: payload.queueItems,
-      previousTrack: state.room?.id === payload.room.id ? state.previousTrack : null,
       messages: payload.messages,
-    }));
+    });
   },
 
   setParticipants: (participants, currentUserId) =>
@@ -309,37 +292,9 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
       };
     }),
 
-  setPlaybackState: (playbackState) =>
-    set((state) => {
-      const prevActive = resolveActiveTrackFromStore(state.queueItems, state.playbackState);
-      const nextActive = resolveActiveTrackFromStore(state.queueItems, playbackState);
-      let nextPreviousTrack = state.previousTrack;
-      if (!nextActive) {
-        nextPreviousTrack = null;
-      } else if (prevActive && prevActive.id !== nextActive.id) {
-        nextPreviousTrack = prevActive;
-      }
-      return {
-        playbackState,
-        previousTrack: nextPreviousTrack,
-      };
-    }),
+  setPlaybackState: (playbackState) => set({ playbackState }),
   setPomodoroState: (pomodoroState) => set({ pomodoroState }),
-  setQueueItems: (queueItems) =>
-    set((state) => {
-      const prevActive = resolveActiveTrackFromStore(state.queueItems, state.playbackState);
-      const nextActive = resolveActiveTrackFromStore(queueItems, state.playbackState);
-      let nextPreviousTrack = state.previousTrack;
-      if (!nextActive) {
-        nextPreviousTrack = null;
-      } else if (prevActive && prevActive.id !== nextActive.id) {
-        nextPreviousTrack = prevActive;
-      }
-      return {
-        queueItems,
-        previousTrack: nextPreviousTrack,
-      };
-    }),
+  setQueueItems: (queueItems) => set({ queueItems }),
 
   appendMessage: (msg) =>
     set((state) => {
@@ -383,7 +338,6 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
       playbackState: { ...initialPlayback, status: 'PAUSED', serverTimestamp: Date.now() },
       pomodoroState: { ...initialPomodoro, serverTimestamp: Date.now() },
       queueItems: [],
-      previousTrack: null,
       messages: [],
       floatingReactions: [],
       toastError: null,

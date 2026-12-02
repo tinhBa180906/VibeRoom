@@ -17,7 +17,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { FriendsModal } from '@/components/features/social/FriendsModal';
-import { Avatar, Badge, Button, Input } from '@/components/ui';
+import { Avatar, Badge, Button, Input, Tooltip } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { friendService } from '@/services/friend.service';
 import { useAuthStore } from '@/stores/authStore';
@@ -90,37 +90,64 @@ export function Sidebar({
           className,
         )}
       >
-        {/* Brand Header */}
-        <div className="flex h-14 items-center justify-between border-b border-white/[0.06] px-4">
-          <Link to="/" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/20 border border-primary/40 text-primary-hover shadow-glow-primary">
-              <Headphones className="h-5 w-5" />
-            </div>
-            {!collapsed && (
-              <div className="leading-tight">
-                <span className="block text-sm font-bold tracking-tight text-text-primary">
-                  VibeRoom
-                </span>
-                <span className="block text-[10px] font-medium text-text-muted">
-                  Midnight Lo-fi Space
-                </span>
-              </div>
-            )}
-          </Link>
-          {onToggleCollapse && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleCollapse}
-              aria-label={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
-              className="h-8 w-8 text-text-muted"
-            >
-              {collapsed ? (
-                <PanelLeftOpen className="h-4 w-4" />
-              ) : (
-                <PanelLeftClose className="h-4 w-4" />
+        {/* Brand Header — Zero-overlap collapsed switcher */}
+        <div
+          className={cn(
+            'flex h-14 shrink-0 items-center border-b border-white/[0.06]',
+            collapsed ? 'justify-center px-2' : 'justify-between px-4',
+          )}
+        >
+          {collapsed ? (
+            onToggleCollapse ? (
+              <Tooltip side="right" content="Mở rộng thanh bên">
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  aria-label="Mở rộng thanh bên"
+                  className="group/brand relative flex h-9 w-9 items-center justify-center rounded-xl border border-primary/35 bg-primary/15 text-primary-hover shadow-glow-primary transition-all duration-200 hover:border-white/25 hover:bg-white/[0.1] hover:text-white cursor-pointer"
+                >
+                  <Headphones className="h-5 w-5 transition-all duration-200 group-hover/brand:scale-75 group-hover/brand:opacity-0 group-focus-visible/brand:scale-75 group-focus-visible/brand:opacity-0" />
+                  <PanelLeftOpen className="absolute h-4 w-4 scale-75 opacity-0 transition-all duration-200 group-hover/brand:scale-100 group-hover/brand:opacity-100 group-focus-visible/brand:scale-100 group-focus-visible/brand:opacity-100" />
+                </button>
+              </Tooltip>
+            ) : (
+              <Link
+                to="/"
+                aria-label="Về trang chủ VibeRoom"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/20 border border-primary/40 text-primary-hover shadow-glow-primary"
+              >
+                <Headphones className="h-5 w-5" />
+              </Link>
+            )
+          ) : (
+            <>
+              <Link to="/" className="flex items-center gap-2.5 overflow-hidden min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/20 border border-primary/40 text-primary-hover shadow-glow-primary">
+                  <Headphones className="h-5 w-5" />
+                </div>
+                <div className="leading-tight min-w-0">
+                  <span className="block truncate text-sm font-bold tracking-tight text-text-primary">
+                    VibeRoom
+                  </span>
+                  <span className="block truncate text-[10px] font-medium text-text-muted">
+                    Midnight Lo-fi Space
+                  </span>
+                </div>
+              </Link>
+              {onToggleCollapse && (
+                <Tooltip side="bottom" content="Thu gọn thanh bên">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={onToggleCollapse}
+                    aria-label="Thu gọn sidebar"
+                    className="h-8 w-8 shrink-0 text-text-muted hover:text-white"
+                  >
+                    <PanelLeftClose className="h-4 w-4" />
+                  </Button>
+                </Tooltip>
               )}
-            </Button>
+            </>
           )}
         </div>
 

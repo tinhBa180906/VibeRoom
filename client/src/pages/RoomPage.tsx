@@ -126,7 +126,6 @@ export function RoomPage() {
     playbackState,
     pomodoroState,
     queueItems,
-    previousTrack,
     messages,
     floatingReactions,
     toastError,
@@ -460,40 +459,6 @@ export function RoomPage() {
   const activeIsHost = liveRoom ? isHost : initialRoom.isHost;
   const isPlayingVisual = playbackState.status === 'PLAYING' && Boolean(currentTrack);
 
-  const waitingTracks = currentTrack
-    ? queueItems.filter((q) => q.id !== currentTrack.id)
-    : [];
-
-  const rawNextTrack = waitingTracks[0] ?? null;
-  const coverFlowNextTrack =
-    currentTrack &&
-    rawNextTrack &&
-    rawNextTrack.id !== currentTrack.id &&
-    rawNextTrack.trackUrl !== currentTrack.trackUrl
-      ? rawNextTrack
-      : null;
-
-  const candidatePrevTrack =
-    previousTrack &&
-    currentTrack &&
-    previousTrack.id !== currentTrack.id &&
-    previousTrack.trackUrl !== currentTrack.trackUrl
-      ? previousTrack
-      : waitingTracks.length >= 2
-        ? waitingTracks[waitingTracks.length - 1]
-        : null;
-
-  const coverFlowPrevTrack =
-    currentTrack &&
-    candidatePrevTrack &&
-    candidatePrevTrack.id !== currentTrack.id &&
-    candidatePrevTrack.trackUrl !== currentTrack.trackUrl &&
-    (!coverFlowNextTrack ||
-      (candidatePrevTrack.id !== coverFlowNextTrack.id &&
-        candidatePrevTrack.trackUrl !== coverFlowNextTrack.trackUrl))
-      ? candidatePrevTrack
-      : null;
-
   // --- Socket Emitters ---
 
   const handleHostSync = (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => {
@@ -722,7 +687,7 @@ export function RoomPage() {
   };
 
   const mainStage = (
-    <div className="relative flex flex-1 flex-col min-h-0">
+    <div className="relative flex flex-1 flex-col min-h-0 overflow-hidden">
       {/* Slim Single-Row Transparent Top Bar (~56px) */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.05] bg-transparent px-5">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -733,8 +698,16 @@ export function RoomPage() {
             }
           >
             <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                connectionStatus === 'connected' ? 'bg-success' : 'bg-accent animate-pulse'
+              style={
+                connectionStatus === 'connected'
+                  ? {
+                      backgroundColor: 'var(--vibe-accent, #34d399)',
+                      boxShadow: '0 0 8px rgba(var(--vibe-accent-rgb, 52, 211, 153), 0.7)',
+                    }
+                  : undefined
+              }
+              className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-700 ${
+                connectionStatus === 'connected' ? '' : 'bg-accent animate-pulse'
               }`}
             />
           </Tooltip>
@@ -810,7 +783,11 @@ export function RoomPage() {
               {(myPresence?.seatId || myPresence?.activity) && (
                 <span
                   aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-emerald-400"
+                  style={{
+                    backgroundColor: 'var(--vibe-accent, #34d399)',
+                    boxShadow: '0 0 6px rgba(var(--vibe-accent-rgb, 52, 211, 153), 0.7)',
+                  }}
+                  className="h-1.5 w-1.5 rounded-full transition-colors duration-700"
                 />
               )}
             </button>
@@ -912,12 +889,10 @@ export function RoomPage() {
         </div>
       )}
 
-      {/* Centered Immersive Media Stage + Reactions */}
-      <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6 gap-4">
+      {/* Centered Immersive Media Stage + Reactions (dvh-balanced so Mood Dock never clips) */}
+      <div className="relative flex flex-1 min-h-0 flex-col items-center justify-center px-4 pt-2 pb-3.5 sm:px-6 sm:pt-3 sm:pb-4 gap-2.5">
         <MediaStage
           currentTrack={currentTrack}
-          prevTrack={coverFlowPrevTrack}
-          nextTrack={coverFlowNextTrack}
           resolvedArtworkUrl={resolvedArtworkUrl}
           playbackState={playbackState}
           isHost={activeIsHost}
@@ -938,8 +913,8 @@ export function RoomPage() {
         {/* Ethereal Sine-Wave Floating Mood Reactions */}
         <FloatingReactionsOverlay reactions={floatingReactions} />
 
-        {/* Luminous Mood Dock */}
-        <div className="relative z-20">
+        {/* Luminous Mood Dock — Safe bottom clearance on all laptop screens */}
+        <div className="relative z-20 shrink-0 pb-0.5">
           <ReactionBar onReact={handleReact} />
         </div>
       </div>
