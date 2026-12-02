@@ -512,12 +512,12 @@ export function MediaStage({
             />
           )}
 
-          {/* 16:9 Clean Glass Stage (pure dark cinema in Video mode; soft seamless frame in Focus Artwork mode) */}
+          {/* 16:9 Clean Glass Stage (crisp glass frame over subtle ambient in Video mode; seamless in Focus Artwork mode) */}
           <div
             className={cn(
               'relative aspect-video w-full max-h-[calc(100dvh-256px)] min-h-[176px] overflow-hidden rounded-2xl transition-all duration-500',
               showVideoSurface
-                ? 'bg-[#07080d] ring-1 ring-white/12 shadow-[0_24px_80px_rgba(0,0,0,0.78)]'
+                ? 'bg-black/85 ring-1 ring-white/10 shadow-2xl'
                 : zenMode
                   ? 'bg-white/[0.015] ring-1 ring-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.26)] backdrop-blur-md'
                   : 'bg-black/50 ring-1 ring-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl',

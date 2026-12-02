@@ -978,8 +978,8 @@ export function RoomPage() {
           <AmbientBackdrop
             thumbnailUrl={resolvedArtworkUrl}
             isPlaying={isPlayingVisual}
-            suppressAmbient={isVideoStageActive}
-            seamlessBleed={zenMode && !isVideoStageActive}
+            subtle={isVideoStageActive}
+            seamlessBleed={zenMode}
           />
         }
         mainStage={mainStage}
