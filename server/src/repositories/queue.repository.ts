@@ -406,15 +406,73 @@ export class QueueRepository {
     });
   }
 
-  async reorderItems(roomId: string, orderedItemIds: string[]): Promise<void> {
-    await prisma.$transaction(
-      orderedItemIds.map((id, index) =>
-        prisma.queueItem.updateMany({
-          where: { id, roomId },
-          data: { orderIndex: index },
+  /**
+   * Atomically reorders WAITING items in a room without touching any PLAYING item.
+   * Any newly added WAITING items not present in `orderedItemIds` are preserved at the tail
+   * in their existing FIFO order so no track is ever dropped or misordered.
+   */
+  async reorderWaitingItemsCircularFifo(
+    roomId: string,
+    orderedItemIds: string[],
+  ): Promise<QueueItemWithMeta[]> {
+    return prisma.$transaction(async (tx) => {
+      const [playingMaxAgg, waitingItems] = await Promise.all([
+        tx.queueItem.aggregate({
+          where: { roomId, status: 'PLAYING' },
+          _max: { orderIndex: true },
         }),
-      ),
-    );
+        tx.queueItem.findMany({
+          where: { roomId, status: 'WAITING' },
+          orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
+          select: { id: true },
+        }),
+      ]);
+
+      if (waitingItems.length === 0) {
+        return tx.queueItem.findMany({
+          where: { roomId, status: { in: ['PLAYING', 'WAITING'] } },
+          include: QUEUE_ITEM_INCLUDE,
+          orderBy: STRICT_FIFO_ORDER_BY,
+        });
+      }
+
+      const waitingIdSet = new Set(waitingItems.map((i) => i.id));
+      const seen = new Set<string>();
+      const finalOrderedIds: string[] = [];
+
+      for (const id of orderedItemIds) {
+        if (waitingIdSet.has(id) && !seen.has(id)) {
+          seen.add(id);
+          finalOrderedIds.push(id);
+        }
+      }
+
+      // Preserve any concurrent WAITING items not present in client's payload at the tail
+      for (const w of waitingItems) {
+        if (!seen.has(w.id)) {
+          seen.add(w.id);
+          finalOrderedIds.push(w.id);
+        }
+      }
+
+      const baseOrderIndex = (playingMaxAgg._max.orderIndex ?? -1) + 1;
+      for (let idx = 0; idx < finalOrderedIds.length; idx++) {
+        await tx.queueItem.update({
+          where: { id: finalOrderedIds[idx] },
+          data: { orderIndex: baseOrderIndex + idx },
+        });
+      }
+
+      return tx.queueItem.findMany({
+        where: { roomId, status: { in: ['PLAYING', 'WAITING'] } },
+        include: QUEUE_ITEM_INCLUDE,
+        orderBy: STRICT_FIFO_ORDER_BY,
+      });
+    });
+  }
+
+  async reorderItems(roomId: string, orderedItemIds: string[]): Promise<void> {
+    await this.reorderWaitingItemsCircularFifo(roomId, orderedItemIds);
   }
 
   async removeItem(roomId: string, queueItemId: string): Promise<boolean> {

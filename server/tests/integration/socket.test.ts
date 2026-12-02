@@ -42,6 +42,7 @@ const mockQueueRepo = {
   addItemCircularFifo: vi.fn(),
   rotateCircularQueue: vi.fn(),
   removeItemCircularFifo: vi.fn(),
+  reorderWaitingItemsCircularFifo: vi.fn(),
   findById: vi.fn(),
   toggleVote: vi.fn(),
   updateStatus: vi.fn(),

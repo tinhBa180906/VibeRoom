@@ -1,12 +1,31 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  closestCenter,
+  DndContext,
+  DragEndEvent,
+  DragOverlay,
+  DragStartEvent,
+  KeyboardSensor,
+  Modifier,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowBigUp,
-  ArrowDown,
-  ArrowUp,
   Check,
   Disc3,
+  GripVertical,
   Link2,
   Loader2,
   Music,
@@ -33,6 +52,11 @@ export interface AddTrackMeta {
   durationSec?: number;
 }
 
+export interface ReorderQueueCallbacks {
+  onSuccess?: () => void;
+  onError?: (message: string) => void;
+}
+
 export interface QueueListProps {
   items: RealtimeQueueItem[];
   currentUserId?: string;
@@ -41,7 +65,7 @@ export interface QueueListProps {
   onToggleUpvote: (queueItemId: string) => void;
   onAddTrack: (url: string, meta?: AddTrackMeta) => void;
   onRemoveTrack: (queueItemId: string) => void;
-  onReorderTracks: (orderedItemIds: string[]) => void;
+  onReorderTracks: (orderedItemIds: string[], callbacks?: ReorderQueueCallbacks) => void;
 }
 
 const SOURCE_TABS: Array<{ value: TrackSearchSource; label: string }> = [
@@ -49,6 +73,11 @@ const SOURCE_TABS: Array<{ value: TrackSearchSource; label: string }> = [
   { value: 'youtube', label: 'YouTube' },
   { value: 'soundcloud', label: 'SoundCloud' },
 ];
+
+const restrictToVerticalAxis: Modifier = ({ transform }) => ({
+  ...transform,
+  x: 0,
+});
 
 function formatDuration(sec: number): string | null {
   if (!Number.isFinite(sec) || sec <= 0) return null;
@@ -82,6 +111,164 @@ function resolveQueueThumbUrl(item: RealtimeQueueItem, useHqFallback: boolean): 
   return base;
 }
 
+interface SortableQueueRowProps {
+  item: RealtimeQueueItem;
+  waitingIdx: number;
+  canReorder: boolean;
+  hasUpvoted: boolean;
+  thumbUrl: string | null;
+  onMarkThumbFallback: (id: string) => void;
+  onToggleUpvote: (id: string) => void;
+  onRemoveTrack: (id: string) => void;
+}
+
+function SortableQueueRow({
+  item,
+  waitingIdx,
+  canReorder,
+  hasUpvoted,
+  thumbUrl,
+  onMarkThumbFallback,
+  onToggleUpvote,
+  onRemoveTrack,
+}: SortableQueueRowProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: item.id,
+    disabled: !canReorder,
+  });
+
+  const isUpNext = waitingIdx === 0;
+  const orderBadge = String(waitingIdx + 1).padStart(2, '0');
+  const formattedDur = item.durationSec !== 180 ? formatDuration(item.durationSec) : null;
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...(canReorder ? attributes : {})}
+      {...(canReorder ? listeners : {})}
+      className={cn(
+        'group flex items-center gap-2 rounded-xl border p-2 transition-colors select-none',
+        canReorder && 'cursor-grab active:cursor-grabbing',
+        isDragging
+          ? 'opacity-35 border-dashed border-white/20 bg-white/[0.02]'
+          : isUpNext
+            ? 'border-white/15 bg-white/[0.05] hover:bg-white/[0.07]'
+            : 'border-white/[0.06] bg-white/[0.025] hover:bg-white/[0.05]',
+      )}
+    >
+      {/* Subtle Drag Handle (shown when user has reorder permission) */}
+      {canReorder && (
+        <span
+          aria-hidden="true"
+          className="flex h-6 w-3.5 shrink-0 items-center justify-center text-white/30 transition-colors group-hover:text-white/75 touch-none"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </span>
+      )}
+
+      {/* Strict FIFO Order Number (01, 02, 03...) */}
+      <span
+        className={cn(
+          'w-5 shrink-0 text-center font-mono tabular-nums text-[11px]',
+          isUpNext ? 'font-semibold text-white/85' : 'text-white/35',
+        )}
+      >
+        {orderBadge}
+      </span>
+
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
+        {thumbUrl ? (
+          <img
+            src={thumbUrl}
+            alt={item.trackTitle}
+            draggable={false}
+            onLoad={(e) => {
+              if (
+                e.currentTarget.naturalWidth <= 120 &&
+                thumbUrl.includes('/maxresdefault.jpg')
+              ) {
+                onMarkThumbFallback(item.id);
+              }
+            }}
+            onError={() => onMarkThumbFallback(item.id)}
+            className="h-full w-full object-cover pointer-events-none"
+          />
+        ) : (
+          <Music className="h-4 w-4 text-white/45" />
+        )}
+      </div>
+
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isUpNext && (
+            <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.08] px-1.5 py-0 text-[9px] font-medium text-white/85">
+              Phát tiếp theo
+            </span>
+          )}
+          <p className="truncate text-xs font-medium text-white/90">{item.trackTitle}</p>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-[10.5px] text-white/45">
+          <span className="truncate">@{item.user?.username ?? 'member'}</span>
+          {formattedDur && (
+            <>
+              <span>·</span>
+              <span className="font-mono tabular-nums">{formattedDur}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="flex items-center gap-1 shrink-0 cursor-default"
+      >
+        <button
+          type="button"
+          onClick={() => onToggleUpvote(item.id)}
+          aria-label="Thả tim bài hát"
+          className={cn(
+            'inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-mono transition-colors cursor-pointer',
+            hasUpvoted
+              ? 'border-white/35 bg-white/[0.14] text-white'
+              : 'border-white/10 bg-white/[0.04] text-white/55 hover:text-white',
+          )}
+        >
+          <ArrowBigUp className={cn('h-3.5 w-3.5', hasUpvoted && 'fill-white')} />
+          {item.upvotesCount}
+        </button>
+
+        {canReorder && (
+          <Tooltip side="left" content="Xóa khỏi vòng xoay">
+            <button
+              type="button"
+              onClick={() => onRemoveTrack(item.id)}
+              aria-label="Xóa khỏi vòng xoay"
+              className="rounded-md p-1.5 text-white/40 hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function QueueList({
   items,
   currentUserId,
@@ -100,9 +287,20 @@ export function QueueList({
   const [failedThumbIds, setFailedThumbIds] = useState<Set<string>>(() => new Set());
   const [recentlyAddedIds, setRecentlyAddedIds] = useState<Set<string>>(() => new Set());
   const [queueToast, setQueueToast] = useState<string | null>(null);
+  const [activeDragId, setActiveDragId] = useState<string | null>(null);
+  const [optimisticWaitingIds, setOptimisticWaitingIds] = useState<string[] | null>(null);
 
   const addedTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const queueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
 
   const trimmedInput = inputValue.trim();
   const isDirectUrl = /^https?:\/\//i.test(trimmedInput);
@@ -117,14 +315,18 @@ export function QueueList({
     };
   }, []);
 
+  const triggerQueueToast = (msg: string) => {
+    setQueueToast(msg);
+    if (queueToastTimerRef.current) clearTimeout(queueToastTimerRef.current);
+    queueToastTimerRef.current = setTimeout(() => setQueueToast(null), 2200);
+  };
+
   const showAddedFeedback = () => {
     const msg =
       items.length === 0
         ? 'Đã thêm & phát ngay bài hát đầu tiên'
         : 'Đã xếp bài hát vào cuối hàng chờ';
-    setQueueToast(msg);
-    if (queueToastTimerRef.current) clearTimeout(queueToastTimerRef.current);
-    queueToastTimerRef.current = setTimeout(() => setQueueToast(null), 2200);
+    triggerQueueToast(msg);
   };
 
   // Debounce 450ms for text search queries
@@ -214,17 +416,73 @@ export function QueueList({
 
   // Preserve 100% strict FIFO order returned from Backend (never re-sort by upvotes)
   const playingItem = items.find((i) => i.status === 'PLAYING') ?? null;
-  const waitingItems = items.filter((i) => i.id !== playingItem?.id);
+  const rawWaitingItems = useMemo(
+    () => items.filter((i) => i.id !== playingItem?.id),
+    [items, playingItem?.id],
+  );
 
-  const handleMove = (itemId: string, direction: -1 | 1) => {
-    const idx = waitingItems.findIndex((i) => i.id === itemId);
-    const targetIdx = idx + direction;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= waitingItems.length) return;
+  // Merge optimistic drag order seamlessly without snap-back while awaiting server ack
+  const waitingItems = useMemo(() => {
+    if (!optimisticWaitingIds) return rawWaitingItems;
+    const byId = new Map(rawWaitingItems.map((i) => [i.id, i]));
+    const ordered: RealtimeQueueItem[] = [];
+    const seen = new Set<string>();
 
-    const reordered = [...waitingItems];
-    const [moved] = reordered.splice(idx, 1);
-    reordered.splice(targetIdx, 0, moved);
-    onReorderTracks(reordered.map((i) => i.id));
+    for (const id of optimisticWaitingIds) {
+      const found = byId.get(id);
+      if (found && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(found);
+      }
+    }
+    for (const item of rawWaitingItems) {
+      if (!seen.has(item.id)) {
+        ordered.push(item);
+      }
+    }
+    return ordered;
+  }, [rawWaitingItems, optimisticWaitingIds]);
+
+  const activeDragItem = activeDragId
+    ? (waitingItems.find((i) => i.id === activeDragId) ?? null)
+    : null;
+  const activeDragIndex = activeDragItem
+    ? waitingItems.findIndex((i) => i.id === activeDragItem.id)
+    : -1;
+
+  const handleDragStart = (event: DragStartEvent) => {
+    if (!isHost) return;
+    setActiveDragId(String(event.active.id));
+  };
+
+  const handleDragCancel = () => {
+    setActiveDragId(null);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveDragId(null);
+    if (!isHost) return;
+
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const oldIndex = waitingItems.findIndex((i) => i.id === String(active.id));
+    const newIndex = waitingItems.findIndex((i) => i.id === String(over.id));
+    if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+
+    const reordered = arrayMove(waitingItems, oldIndex, newIndex);
+    const nextOrderedIds = reordered.map((i) => i.id);
+
+    setOptimisticWaitingIds(nextOrderedIds);
+    onReorderTracks(nextOrderedIds, {
+      onSuccess: () => {
+        setOptimisticWaitingIds(null);
+      },
+      onError: (msg) => {
+        setOptimisticWaitingIds(null);
+        triggerQueueToast(msg);
+      },
+    });
   };
 
   const searchItems = searchData?.items ?? [];
@@ -466,7 +724,11 @@ export function QueueList({
                     type="button"
                     disabled={isAdded}
                     onClick={() => handleAddSearchResult(track)}
-                    aria-label={isAdded ? 'Đã thêm vào cuối hàng chờ' : `Thêm ${track.title} vào cuối hàng chờ`}
+                    aria-label={
+                      isAdded
+                        ? 'Đã thêm vào cuối hàng chờ'
+                        : `Thêm ${track.title} vào cuối hàng chờ`
+                    }
                     className={cn(
                       'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 cursor-pointer',
                       isAdded
@@ -474,11 +736,7 @@ export function QueueList({
                         : 'border-white/15 bg-white/[0.08] text-white hover:border-white hover:bg-white hover:text-zinc-950 active:scale-95',
                     )}
                   >
-                    {isAdded ? (
-                      <Check className="h-4 w-4" />
-                    ) : (
-                      <Plus className="h-4 w-4" />
-                    )}
+                    {isAdded ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                   </button>
                 </div>
               );
@@ -668,15 +926,24 @@ export function QueueList({
                 </div>
               )}
 
-              {/* Upcoming Rotating FIFO Queue */}
+              {/* Upcoming Rotating FIFO Queue (Drag & Drop Sortable) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between px-0.5 text-[10.5px] text-white/45">
                   <span className="font-medium text-white/65">
                     Tiếp theo ({waitingItems.length})
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] text-white/40">
-                    <Repeat className="h-2.5 w-2.5" />
-                    Tự xoay vòng · Phát xong xếp cuối
+                    {isHost && waitingItems.length >= 2 ? (
+                      <>
+                        <GripVertical className="h-2.5 w-2.5 text-white/50" />
+                        <span>Kéo thả để đổi thứ tự</span>
+                      </>
+                    ) : (
+                      <>
+                        <Repeat className="h-2.5 w-2.5" />
+                        <span>Tự xoay vòng · Phát xong xếp cuối</span>
+                      </>
+                    )}
                   </span>
                 </div>
 
@@ -685,130 +952,97 @@ export function QueueList({
                     Chưa có bài kế tiếp — bài đang phát sẽ tự xoay vòng phát lại khi kết thúc.
                   </div>
                 ) : (
-                  waitingItems.map((item, waitingIdx) => {
-                    const isUpNext = waitingIdx === 0;
-                    const orderBadge = String(waitingIdx + 1).padStart(2, '0');
-                    const hasUpvoted = Boolean(
-                      currentUserId && item.votes?.some((v) => v.userId === currentUserId),
-                    );
-                    const thumbUrl = resolveQueueThumbUrl(item, failedThumbIds.has(item.id));
-                    const formattedDur =
-                      item.durationSec !== 180 ? formatDuration(item.durationSec) : null;
+                  <DndContext
+                    sensors={sensors}
+                    collisionDetection={closestCenter}
+                    modifiers={[restrictToVerticalAxis]}
+                    onDragStart={handleDragStart}
+                    onDragCancel={handleDragCancel}
+                    onDragEnd={handleDragEnd}
+                  >
+                    <SortableContext
+                      items={waitingItems.map((i) => i.id)}
+                      strategy={verticalListSortingStrategy}
+                    >
+                      <div className="space-y-2">
+                        {waitingItems.map((item, waitingIdx) => {
+                          const hasUpvoted = Boolean(
+                            currentUserId && item.votes?.some((v) => v.userId === currentUserId),
+                          );
+                          const thumbUrl = resolveQueueThumbUrl(
+                            item,
+                            failedThumbIds.has(item.id),
+                          );
 
-                    return (
-                      <div
-                        key={item.id}
-                        className={cn(
-                          'group flex items-center gap-2 rounded-xl border p-2 transition-colors',
-                          isUpNext
-                            ? 'border-white/15 bg-white/[0.05] hover:bg-white/[0.07]'
-                            : 'border-white/[0.06] bg-white/[0.025] hover:bg-white/[0.05]',
-                        )}
-                      >
-                        {/* Strict FIFO Order Number (01, 02, 03...) */}
-                        <span
-                          className={cn(
-                            'w-5 shrink-0 text-center font-mono tabular-nums text-[11px]',
-                            isUpNext ? 'font-semibold text-white/85' : 'text-white/35',
-                          )}
-                        >
-                          {orderBadge}
-                        </span>
-
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
-                          {thumbUrl ? (
-                            <img
-                              src={thumbUrl}
-                              alt={item.trackTitle}
-                              onLoad={(e) => {
-                                if (
-                                  e.currentTarget.naturalWidth <= 120 &&
-                                  thumbUrl.includes('/maxresdefault.jpg')
-                                ) {
-                                  markThumbFallback(item.id);
-                                }
-                              }}
-                              onError={() => markThumbFallback(item.id)}
-                              className="h-full w-full object-cover"
+                          return (
+                            <SortableQueueRow
+                              key={item.id}
+                              item={item}
+                              waitingIdx={waitingIdx}
+                              canReorder={isHost}
+                              hasUpvoted={hasUpvoted}
+                              thumbUrl={thumbUrl}
+                              onMarkThumbFallback={markThumbFallback}
+                              onToggleUpvote={onToggleUpvote}
+                              onRemoveTrack={onRemoveTrack}
                             />
-                          ) : (
-                            <Music className="h-4 w-4 text-white/45" />
-                          )}
-                        </div>
+                          );
+                        })}
+                      </div>
+                    </SortableContext>
 
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {isUpNext && (
-                              <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.08] px-1.5 py-0 text-[9px] font-medium text-white/85">
-                                Phát tiếp theo
-                              </span>
-                            )}
-                            <p className="truncate text-xs font-medium text-white/90">
-                              {item.trackTitle}
+                    {/* Elevated Glass Drag Overlay */}
+                    <DragOverlay
+                      dropAnimation={{
+                        duration: 180,
+                        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    >
+                      {activeDragItem ? (
+                        <div className="flex items-center gap-2 rounded-xl border border-white/25 bg-[#141622]/90 backdrop-blur-2xl p-2 shadow-[0_18px_44px_rgba(0,0,0,0.6)] scale-[1.02] cursor-grabbing select-none">
+                          <span className="flex h-6 w-3.5 shrink-0 items-center justify-center text-white/80">
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
+
+                          <span className="w-5 shrink-0 text-center font-mono tabular-nums text-[11px] font-semibold text-white/85">
+                            {String(Math.max(1, activeDragIndex + 1)).padStart(2, '0')}
+                          </span>
+
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.08] ring-1 ring-white/20">
+                            {(() => {
+                              const dragThumb = resolveQueueThumbUrl(
+                                activeDragItem,
+                                failedThumbIds.has(activeDragItem.id),
+                              );
+                              return dragThumb ? (
+                                <img
+                                  src={dragThumb}
+                                  alt={activeDragItem.trackTitle}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <Music className="h-4 w-4 text-white/60" />
+                              );
+                            })()}
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p className="truncate text-xs font-medium text-white">
+                              {activeDragItem.trackTitle}
+                            </p>
+                            <p className="truncate text-[10.5px] text-white/55">
+                              @{activeDragItem.user?.username ?? 'member'}
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-1.5 text-[10.5px] text-white/45">
-                            <span className="truncate">@{item.user?.username ?? 'member'}</span>
-                            {formattedDur && (
-                              <>
-                                <span>·</span>
-                                <span className="font-mono tabular-nums">{formattedDur}</span>
-                              </>
-                            )}
-                          </div>
+                          <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/[0.08] px-1.5 py-1 text-[11px] font-mono text-white/85">
+                            <ArrowBigUp className="h-3.5 w-3.5" />
+                            {activeDragItem.upvotesCount}
+                          </span>
                         </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onToggleUpvote(item.id)}
-                            aria-label="Thả tim bài hát"
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[11px] font-mono transition-colors cursor-pointer',
-                              hasUpvoted
-                                ? 'border-white/35 bg-white/[0.14] text-white'
-                                : 'border-white/10 bg-white/[0.04] text-white/55 hover:text-white',
-                            )}
-                          >
-                            <ArrowBigUp className={cn('h-3.5 w-3.5', hasUpvoted && 'fill-white')} />
-                            {item.upvotesCount}
-                          </button>
-
-                          {isHost && (
-                            <div className="flex items-center">
-                              <button
-                                type="button"
-                                disabled={waitingIdx <= 0}
-                                onClick={() => handleMove(item.id, -1)}
-                                aria-label="Đẩy bài lên"
-                                className="rounded p-1 text-white/40 hover:text-white disabled:opacity-25 cursor-pointer"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={waitingIdx >= waitingItems.length - 1}
-                                onClick={() => handleMove(item.id, 1)}
-                                aria-label="Đẩy bài xuống"
-                                className="rounded p-1 text-white/40 hover:text-white disabled:opacity-25 cursor-pointer"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onRemoveTrack(item.id)}
-                                aria-label="Xóa khỏi vòng xoay"
-                                className="rounded-md p-1 text-white/40 hover:bg-danger/15 hover:text-danger transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
+                      ) : null}
+                    </DragOverlay>
+                  </DndContext>
                 )}
               </div>
             </>

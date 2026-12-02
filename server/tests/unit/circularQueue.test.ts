@@ -180,6 +180,49 @@ class InMemoryCircularQueueRepo implements CircularQueueRepoPort {
       items,
     };
   }
+
+  async reorderWaitingItemsCircularFifo(
+    roomId: string,
+    orderedItemIds: string[],
+  ): Promise<QueueItemWithMeta[]> {
+    const roomRows = this.rows.filter((r) => r.roomId === roomId);
+    const playingMax = roomRows
+      .filter((r) => r.status === 'PLAYING')
+      .reduce((m, r) => Math.max(m, r.orderIndex), -1);
+
+    const waiting = roomRows
+      .filter((r) => r.status === 'WAITING')
+      .sort((a, b) => a.orderIndex - b.orderIndex || a.id.localeCompare(b.id));
+
+    if (waiting.length === 0) {
+      return this.listByRoom(roomId);
+    }
+
+    const byId = new Map(waiting.map((w) => [w.id, w]));
+    const seen = new Set<string>();
+    const reordered: QueueItemWithMeta[] = [];
+
+    for (const id of orderedItemIds) {
+      const found = byId.get(id);
+      if (found && !seen.has(id)) {
+        seen.add(id);
+        reordered.push(found);
+      }
+    }
+    for (const w of waiting) {
+      if (!seen.has(w.id)) {
+        seen.add(w.id);
+        reordered.push(w);
+      }
+    }
+
+    const base = playingMax + 1;
+    reordered.forEach((item, idx) => {
+      item.orderIndex = base + idx;
+    });
+
+    return this.listByRoom(roomId);
+  }
 }
 
 describe('CircularQueueService — Strict FIFO Rotating Queue', () => {
@@ -364,5 +407,83 @@ describe('CircularQueueService — Strict FIFO Rotating Queue', () => {
     });
     expect(afterSkip.items[0].trackTitle).toBe('Playlist #2');
     expect(afterSkip.items[afterSkip.items.length - 1].trackTitle).toBe('Playlist #1');
+  });
+
+  it('reorders WAITING queue via drag-and-drop ([A, B, C] -> [B, C, A]) without touching PLAYING track and plays B on next SKIP', async () => {
+    // Seed Now Playing (Track X) + Waiting [Track A, Track B, Track C]
+    const { added: trackX } = await service.addTrack({
+      roomId: ROOM_ID,
+      addedBy: HOST_ID,
+      sourceType: 'YOUTUBE',
+      trackUrl: 'https://www.youtube.com/watch?v=nowPlayingX1',
+      trackTitle: 'Now Playing X',
+      durationSec: 180,
+    });
+    const { added: trackA } = await service.addTrack({
+      roomId: ROOM_ID,
+      addedBy: HOST_ID,
+      sourceType: 'YOUTUBE',
+      trackUrl: 'https://www.youtube.com/watch?v=waitingTrkA1',
+      trackTitle: 'Track A',
+      durationSec: 180,
+    });
+    const { added: trackB } = await service.addTrack({
+      roomId: ROOM_ID,
+      addedBy: HOST_ID,
+      sourceType: 'YOUTUBE',
+      trackUrl: 'https://www.youtube.com/watch?v=waitingTrkB2',
+      trackTitle: 'Track B',
+      durationSec: 180,
+    });
+    const { added: trackC } = await service.addTrack({
+      roomId: ROOM_ID,
+      addedBy: HOST_ID,
+      sourceType: 'YOUTUBE',
+      trackUrl: 'https://www.youtube.com/watch?v=waitingTrkC3',
+      trackTitle: 'Track C',
+      durationSec: 180,
+    });
+    // Also add Track D concurrently (omitted from client's drag payload -> must stay safely at tail)
+    const { added: trackD } = await service.addTrack({
+      roomId: ROOM_ID,
+      addedBy: HOST_ID,
+      sourceType: 'YOUTUBE',
+      trackUrl: 'https://www.youtube.com/watch?v=waitingTrkD4',
+      trackTitle: 'Track D',
+      durationSec: 180,
+    });
+
+    // Drag-and-drop Waiting items to [B, C, A] (even if client accidentally passed trackX.id, it is ignored)
+    const reordered = await service.reorderWaitingQueue(ROOM_ID, [
+      trackX.id,
+      trackB.id,
+      trackC.id,
+      trackA.id,
+    ]);
+
+    expect(reordered.items[0].id).toBe(trackX.id);
+    expect(reordered.items[0].status).toBe('PLAYING');
+    expect(reordered.items.slice(1).map((i) => i.id)).toEqual([
+      trackB.id,
+      trackC.id,
+      trackA.id,
+      trackD.id,
+    ]);
+
+    // Next SKIP must promote Track B (the new #01 FIFO head) and rotate X to the very end
+    const afterSkip = await service.advanceCircularQueue(ROOM_ID, {
+      reason: 'SKIP',
+      expectedTrackId: trackX.id,
+    });
+
+    expect(afterSkip.playbackState.trackId).toBe(trackB.id);
+    expect(afterSkip.items[0].trackTitle).toBe('Track B');
+    expect(afterSkip.items[0].status).toBe('PLAYING');
+    expect(afterSkip.items.slice(1).map((i) => i.trackTitle)).toEqual([
+      'Track C',
+      'Track A',
+      'Track D',
+      'Now Playing X',
+    ]);
   });
 });

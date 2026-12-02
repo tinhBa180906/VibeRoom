@@ -179,8 +179,7 @@ export function registerQueueHandlers(
         return;
       }
 
-      await queueRepository.reorderItems(roomId, orderedItemIds);
-      const items = await queueRepository.listByRoom(roomId);
+      const { items } = await circularService.reorderWaitingQueue(roomId, orderedItemIds);
       io.to(roomId).emit('queue:updated', { roomId, items });
 
       if (typeof ack === 'function') {

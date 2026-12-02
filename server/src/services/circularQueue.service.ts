@@ -37,6 +37,10 @@ export interface CircularQueueRepoPort {
     nextPlaying: QueueItemWithMeta | null;
     items: QueueItemWithMeta[];
   }>;
+  reorderWaitingItemsCircularFifo(
+    roomId: string,
+    orderedItemIds: string[],
+  ): Promise<QueueItemWithMeta[]>;
 }
 
 const ENDED_DEDUPE_COOLDOWN_MS = 1500;
@@ -234,6 +238,16 @@ export class CircularQueueService {
       }
 
       return { removed, items, playbackUpdated };
+    });
+  }
+
+  async reorderWaitingQueue(
+    roomId: string,
+    orderedItemIds: string[],
+  ): Promise<{ items: QueueItemWithMeta[] }> {
+    return this.runExclusive(roomId, async () => {
+      const items = await this.repo.reorderWaitingItemsCircularFifo(roomId, orderedItemIds);
+      return { items };
     });
   }
 }

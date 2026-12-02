@@ -145,18 +145,13 @@ export interface RealtimeRoomMeta {
 
 export interface FloatingReactionItem {
   id: string;
-  emoji: string;
+  reactionType: ReactionType | string;
   username: string;
   leftPct: number;
+  swayPx: number;
+  tiltDeg: number;
+  durationMs: number;
 }
-
-export const REACTION_EMOJI_MAP: Record<ReactionType, string> = {
-  HEART: '💜',
-  FIRE: '🔥',
-  COFFEE: '☕',
-  HEADPHONES: '🎧',
-  CLAP: '👏',
-};
 
 interface RoomStoreState {
   connectionStatus: 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
@@ -310,11 +305,16 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
   pushFloatingReaction: (reactionType, username) =>
     set((state) => {
       const id = `rx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const direction = Math.random() < 0.5 ? -1 : 1;
+      const swayMagnitude = 14 + Math.floor(Math.random() * 14);
       const item: FloatingReactionItem = {
         id,
-        emoji: REACTION_EMOJI_MAP[reactionType] ?? '✨',
+        reactionType,
         username,
-        leftPct: 12 + Math.floor(Math.random() * 76),
+        leftPct: 18 + Math.floor(Math.random() * 64),
+        swayPx: direction * swayMagnitude,
+        tiltDeg: direction * (4 + Math.floor(Math.random() * 6)),
+        durationMs: 2650 + Math.floor(Math.random() * 500),
       };
       return { floatingReactions: [...state.floatingReactions.slice(-19), item] };
     }),

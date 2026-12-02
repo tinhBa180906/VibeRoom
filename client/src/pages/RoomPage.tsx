@@ -32,9 +32,14 @@ import { AmbientBackdrop } from '@/components/features/player/AmbientBackdrop';
 import { DeskCompanionWidget } from '@/components/features/player/DeskCompanionWidget';
 import { MediaStage } from '@/components/features/player/MediaStage';
 import { PomodoroWidget } from '@/components/features/pomodoro/PomodoroWidget';
-import { AddTrackMeta, QueueList } from '@/components/features/queue/QueueList';
+import {
+  AddTrackMeta,
+  QueueList,
+  ReorderQueueCallbacks,
+} from '@/components/features/queue/QueueList';
 import { ActivityIconGlyph } from '@/components/features/room/ActivityIconGlyph';
 import { CreateRoomModal } from '@/components/features/room/CreateRoomModal';
+import { FloatingReactionsOverlay } from '@/components/features/room/FloatingReactionsOverlay';
 import { ReportModal } from '@/components/features/room/ReportModal';
 import { SeatMapPanel } from '@/components/features/room/SeatMapPanel';
 import {
@@ -291,7 +296,7 @@ export function RoomPage() {
           const timer = setTimeout(() => {
             removeFloatingReaction(latest.id);
             reactionTimersRef.current.delete(timer);
-          }, 1800);
+          }, latest.durationMs + 80);
           reactionTimersRef.current.add(timer);
         }
       },
@@ -539,8 +544,53 @@ export function RoomPage() {
     socketRef.current?.emit('queue:remove', { roomId: activeRoom.id, queueItemId });
   };
 
-  const handleReorderTracks = (orderedItemIds: string[]) => {
-    socketRef.current?.emit('queue:reorder', { roomId: activeRoom.id, orderedItemIds });
+  const handleReorderTracks = (
+    orderedItemIds: string[],
+    callbacks?: ReorderQueueCallbacks,
+  ) => {
+    if (!socketRef.current?.connected) {
+      const msg = 'Mất kết nối máy chủ — đã hoàn tác thứ tự hàng chờ';
+      callbacks?.onError?.(msg);
+      showTransientToast(msg);
+      return;
+    }
+
+    const previousQueueItems = useRoomStore.getState().queueItems;
+    const playing = previousQueueItems.find((i) => i.status === 'PLAYING');
+    const rawWaiting = previousQueueItems.filter((i) => i.id !== playing?.id);
+    const waitingMap = new Map(rawWaiting.map((i) => [i.id, i]));
+    const nextWaiting: RealtimeQueueItem[] = [];
+    const seen = new Set<string>();
+
+    for (const id of orderedItemIds) {
+      const matched = waitingMap.get(id);
+      if (matched && !seen.has(id)) {
+        seen.add(id);
+        nextWaiting.push(matched);
+      }
+    }
+    for (const w of rawWaiting) {
+      if (!seen.has(w.id)) {
+        nextWaiting.push(w);
+      }
+    }
+
+    setQueueItems(playing ? [playing, ...nextWaiting] : nextWaiting);
+
+    socketRef.current.emit(
+      'queue:reorder',
+      { roomId: activeRoom.id, orderedItemIds },
+      (ack: SocketAckResponse) => {
+        if (ack?.ok) {
+          callbacks?.onSuccess?.();
+        } else {
+          setQueueItems(previousQueueItems);
+          const errMsg = ack?.error?.message ?? 'Không thể sắp xếp hàng chờ — đã hoàn tác';
+          callbacks?.onError?.(errMsg);
+          showTransientToast(errMsg);
+        }
+      },
+    );
   };
 
   const handleSendMessage = (content: string) => {
@@ -846,20 +896,10 @@ export function RoomPage() {
           onTrackError={handleTrackError}
         />
 
-        {/* Floating Reactions Stream */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {floatingReactions.map((r) => (
-            <span
-              key={r.id}
-              style={{ left: `${r.leftPct}%` }}
-              className="animate-float-up absolute bottom-16 text-2xl select-none"
-            >
-              {r.emoji}
-            </span>
-          ))}
-        </div>
+        {/* Ethereal Sine-Wave Floating Mood Reactions */}
+        <FloatingReactionsOverlay reactions={floatingReactions} />
 
-        {/* Minimalist Reaction Bar */}
+        {/* Luminous Mood Dock */}
         <div className="relative z-20">
           <ReactionBar onReact={handleReact} />
         </div>
