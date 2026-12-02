@@ -109,14 +109,14 @@ export function LiveChatBox({
               placeholder={isMuted ? 'Quyền chat đang bị tắt...' : 'Nhắn tin hoặc @username...'}
               aria-label="Nhập tin nhắn"
               maxLength={300}
-              className="h-9 pr-8 text-xs"
+              className="h-10 sm:h-9 pr-9 text-base sm:text-xs"
             />
             <button
               type="button"
               disabled={isMuted}
               onClick={() => setText((prev) => `${prev} 🎧`.trimStart())}
               aria-label="Chèn biểu cảm"
-              className="absolute right-2.5 top-2.5 text-text-subtle hover:text-accent cursor-pointer disabled:opacity-40"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-subtle hover:text-accent cursor-pointer disabled:opacity-40"
             >
               <Smile className="h-4 w-4" />
             </button>
@@ -127,7 +127,7 @@ export function LiveChatBox({
             size="icon"
             disabled={isMuted}
             aria-label="Gửi tin nhắn"
-            className="h-9 w-9 shrink-0"
+            className="h-10 w-10 sm:h-9 sm:w-9 shrink-0"
           >
             <Send className="h-4 w-4" />
           </Button>

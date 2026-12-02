@@ -12,12 +12,15 @@
   html {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     color-scheme: dark;
+    overflow-x: hidden;
+    max-width: 100vw;
   }
 
   body {
     background-color: var(--background);
     color: var(--text-primary);
     overflow-x: hidden;
+    max-width: 100vw;
   }
 }
 

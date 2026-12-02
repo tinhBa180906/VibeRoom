@@ -158,11 +158,8 @@ function SortableQueueRow({
     <div
       ref={setNodeRef}
       style={style}
-      {...(canReorder ? attributes : {})}
-      {...(canReorder ? listeners : {})}
       className={cn(
         'group flex items-center gap-2 rounded-xl border p-2 transition-colors select-none',
-        canReorder && 'cursor-grab active:cursor-grabbing',
         isDragging
           ? 'opacity-35 border-dashed border-white/20 bg-white/[0.02]'
           : isUpNext
@@ -170,14 +167,17 @@ function SortableQueueRow({
             : 'border-white/[0.06] bg-white/[0.025] hover:bg-white/[0.05]',
       )}
     >
-      {/* Subtle Drag Handle (shown when user has reorder permission) */}
+      {/* Dedicated Drag Handle — touch-none ONLY here so vertical list scrolling works smoothly on mobile */}
       {canReorder && (
-        <span
-          aria-hidden="true"
-          className="flex h-6 w-3.5 shrink-0 items-center justify-center text-white/30 transition-colors group-hover:text-white/75 touch-none"
+        <button
+          type="button"
+          aria-label={`Kéo để đổi vị trí bài ${item.trackTitle}`}
+          {...attributes}
+          {...listeners}
+          className="-ml-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-lg text-white/35 transition-colors hover:bg-white/[0.06] hover:text-white/85 cursor-grab active:cursor-grabbing touch-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/35"
         >
-          <GripVertical className="h-3.5 w-3.5" />
-        </span>
+          <GripVertical className="h-4 w-4" />
+        </button>
       )}
 
       {/* Strict FIFO Order Number (01, 02, 03...) */}
@@ -514,7 +514,7 @@ export function QueueList({
               onChange={(e) => setInputValue(e.target.value)}
               placeholder="Tìm bài hát hoặc dán link YT / SC..."
               aria-label="Tìm bài hát hoặc dán link YouTube / SoundCloud"
-              className="h-9 w-full rounded-xl border border-white/[0.09] bg-white/[0.04] pl-8 pr-8 text-xs text-white placeholder:text-white/38 transition-all hover:bg-white/[0.06] focus:border-white/25 focus:bg-white/[0.07] focus:outline-none"
+              className="h-10 sm:h-9 w-full rounded-xl border border-white/[0.09] bg-white/[0.04] pl-8 pr-8 text-base sm:text-xs text-white placeholder:text-white/38 transition-all hover:bg-white/[0.06] focus:border-white/25 focus:bg-white/[0.07] focus:outline-none"
             />
 
             {inputValue.length > 0 && (

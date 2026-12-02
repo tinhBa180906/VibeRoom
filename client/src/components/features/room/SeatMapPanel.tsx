@@ -332,7 +332,7 @@ export function SeatMapPanel({
             }
             placeholder="Bạn đang làm gì hoặc nghĩ gì lúc này?..."
             aria-label="Nhập dòng trạng thái hoạt động tùy ý"
-            className="min-w-0 flex-1 bg-transparent px-1 text-sm text-white placeholder:text-white/35 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent px-1 text-base sm:text-sm text-white placeholder:text-white/35 focus:outline-none"
           />
 
           {/* Right: Char Counter + Clear + Broadcast / Synced Indicator */}

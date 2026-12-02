@@ -55,7 +55,7 @@ export function ReactionBar({ onReact }: ReactionBarProps) {
               type="button"
               onClick={() => handleMoodClick(item.type)}
               aria-label={`Thả biểu cảm ${item.label}`}
-              className="group/mood relative flex h-9 w-9 items-center justify-center rounded-full text-white/60 transition-all duration-200 hover:-translate-y-0.5 hover:scale-110 hover:text-white active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 cursor-pointer"
+              className="group/mood relative flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-full text-white/60 transition-all duration-200 hover:-translate-y-0.5 hover:scale-110 hover:text-white active:scale-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40 cursor-pointer"
             >
               {/* Ambient Mood Halo on Hover */}
               <span

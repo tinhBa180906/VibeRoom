@@ -21,6 +21,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MoreVertical,
   Share2,
   UserX,
   Users,
@@ -157,6 +158,19 @@ export function RoomPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [seatMapOpen, setSeatMapOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const mobileMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!mobileMoreOpen) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (mobileMoreRef.current && !mobileMoreRef.current.contains(e.target as Node)) {
+        setMobileMoreOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [mobileMoreOpen]);
   const {
     isSupported: isPipSupported,
     isOpen: isPipOpen,
@@ -689,9 +703,9 @@ export function RoomPage() {
 
   const mainStage = (
     <div className="relative flex flex-1 flex-col min-h-0 overflow-hidden">
-      {/* Slim Single-Row Transparent Top Bar (~56px) */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.05] bg-transparent px-5">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Slim Single-Row Transparent Top Bar (Responsive Mobile-Safe + Full Desktop) */}
+      <header className="flex h-12 sm:h-14 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-white/[0.05] bg-transparent px-3 sm:px-5 min-w-0">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5 overflow-hidden">
           <Tooltip
             side="bottom"
             content={
@@ -712,7 +726,7 @@ export function RoomPage() {
               }`}
             />
           </Tooltip>
-          <h1 className="truncate text-sm sm:text-base font-semibold tracking-tight text-white">
+          <h1 className="min-w-0 truncate text-sm sm:text-base font-semibold tracking-tight text-white">
             {activeRoom.title}
           </h1>
           <Badge
@@ -724,7 +738,10 @@ export function RoomPage() {
           {activeRoom.isPrivate ? (
             <Lock className="h-3.5 w-3.5 text-accent shrink-0" aria-label="Phòng riêng tư" />
           ) : (
-            <Globe className="h-3.5 w-3.5 text-white/40 shrink-0" aria-label="Phòng công khai" />
+            <Globe
+              className="hidden sm:inline-block h-3.5 w-3.5 text-white/40 shrink-0"
+              aria-label="Phòng công khai"
+            />
           )}
           <span className="hidden xl:inline font-mono text-xs text-white/45 shrink-0">
             #{activeRoom.roomCode}
@@ -744,7 +761,7 @@ export function RoomPage() {
         </div>
 
         {/* Clean Compact Icon Actions */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <PomodoroWidget
             isHost={activeIsHost}
             state={pomodoroState}
@@ -765,7 +782,7 @@ export function RoomPage() {
               type="button"
               onClick={() => setSeatMapOpen(true)}
               aria-label="Mở sơ đồ chỗ ngồi không gian"
-              className="relative inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
+              className="relative inline-flex h-9 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2 sm:px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
             >
               {myPresence?.activity ? (
                 <ActivityIconGlyph
@@ -798,75 +815,151 @@ export function RoomPage() {
             <button
               type="button"
               onClick={() => setMembersOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
+              aria-label="Danh sách thành viên"
+              className="inline-flex h-9 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2 sm:px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Users className="h-3.5 w-3.5 text-white/70" />
               <span className="font-mono">{activeParticipants.length}</span>
             </button>
           </Tooltip>
 
-          <Tooltip
-            side="bottom"
-            content={copied ? 'Đã sao chép link phòng!' : 'Sao chép link mời bạn bè'}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleCopyInvite}
-              aria-label="Sao chép link phòng"
-              className="h-8 w-8 text-white/70 hover:text-white hover:bg-white/10"
+          {/* Desktop / Tablet Individual Action Icons (>= sm) */}
+          <div className="hidden sm:flex items-center gap-1.5">
+            <Tooltip
+              side="bottom"
+              content={copied ? 'Đã sao chép link phòng!' : 'Sao chép link mời bạn bè'}
             >
-              {copied ? (
-                <Check className="h-4 w-4 text-success" />
-              ) : (
-                <Share2 className="h-4 w-4" />
-              )}
-            </Button>
-          </Tooltip>
-
-          <Tooltip side="bottom" content="Báo cáo phòng">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() =>
-                setReportTarget({
-                  targetType: 'ROOM',
-                  targetId: activeRoom.id,
-                  targetLabel: `${activeRoom.title} (#${activeRoom.roomCode})`,
-                })
-              }
-              aria-label="Báo cáo phòng"
-              className="h-8 w-8 text-white/60 hover:text-danger hover:bg-white/10"
-            >
-              <Flag className="h-4 w-4" />
-            </Button>
-          </Tooltip>
-
-          {zenMode && (
-            <Tooltip side="bottom" align="end" content="Thoát Focus Mode (Esc)">
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setZenMode(false)}
-                aria-label="Thoát Focus Mode"
-                className="h-8 w-8 text-primary-hover hover:bg-white/10"
+                onClick={handleCopyInvite}
+                aria-label="Sao chép link phòng"
+                className="h-8 w-8 text-white/70 hover:text-white hover:bg-white/10"
               >
-                <Minimize2 className="h-4 w-4" />
+                {copied ? (
+                  <Check className="h-4 w-4 text-success" />
+                ) : (
+                  <Share2 className="h-4 w-4" />
+                )}
               </Button>
             </Tooltip>
-          )}
 
-          <Tooltip side="bottom" align="end" content="Rời phòng">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleLeaveRoom}
-              aria-label="Rời phòng"
-              className="h-8 w-8 text-white/60 hover:text-danger hover:bg-white/10"
+            <Tooltip side="bottom" content="Báo cáo phòng">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() =>
+                  setReportTarget({
+                    targetType: 'ROOM',
+                    targetId: activeRoom.id,
+                    targetLabel: `${activeRoom.title} (#${activeRoom.roomCode})`,
+                  })
+                }
+                aria-label="Báo cáo phòng"
+                className="h-8 w-8 text-white/60 hover:text-danger hover:bg-white/10"
+              >
+                <Flag className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+
+            {zenMode && (
+              <Tooltip side="bottom" align="end" content="Thoát Focus Mode (Esc)">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setZenMode(false)}
+                  aria-label="Thoát Focus Mode"
+                  className="h-8 w-8 text-primary-hover hover:bg-white/10"
+                >
+                  <Minimize2 className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+            )}
+
+            <Tooltip side="bottom" align="end" content="Rời phòng">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleLeaveRoom}
+                aria-label="Rời phòng"
+                className="h-8 w-8 text-white/60 hover:text-danger hover:bg-white/10"
+              >
+                <LogOut className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+          </div>
+
+          {/* Mobile Overflow Action Menu (< sm) */}
+          <div ref={mobileMoreRef} className="relative sm:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen((v) => !v)}
+              aria-label="Mở menu thao tác phòng"
+              aria-expanded={mobileMoreOpen}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-white/10 text-white/80 hover:bg-white/12 hover:text-white transition-colors cursor-pointer"
             >
-              <LogOut className="h-4 w-4" />
-            </Button>
-          </Tooltip>
+              <MoreVertical className="h-4 w-4" />
+            </button>
+
+            {mobileMoreOpen && (
+              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-white/15 bg-[#10121c]/95 p-1.5 backdrop-blur-2xl shadow-2xl">
+                <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2 text-[11px] text-white/55">
+                  <span className="font-mono">#{activeRoom.roomCode}</span>
+                  {activeRoom.isPrivate && activeRoom.inviteCode ? (
+                    <span className="font-mono text-accent-hover">Mã: {activeRoom.inviteCode}</span>
+                  ) : (
+                    <span>{activeRoom.genreTag}</span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCopyInvite();
+                    setMobileMoreOpen(false);
+                  }}
+                  className="mt-1 flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-white/85 hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4 text-success shrink-0" />
+                  ) : (
+                    <Share2 className="h-4 w-4 text-white/70 shrink-0" />
+                  )}
+                  <span>{copied ? 'Đã sao chép link phòng!' : 'Sao chép link mời'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    setReportTarget({
+                      targetType: 'ROOM',
+                      targetId: activeRoom.id,
+                      targetLabel: `${activeRoom.title} (#${activeRoom.roomCode})`,
+                    });
+                  }}
+                  className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-white/80 hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
+                >
+                  <Flag className="h-4 w-4 text-white/65 shrink-0" />
+                  <span>Báo cáo phòng</span>
+                </button>
+
+                <div className="my-1 h-px bg-white/[0.07]" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    handleLeaveRoom();
+                  }}
+                  className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-danger hover:bg-danger/15 transition-colors cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4 shrink-0" />
+                  <span>Rời phòng</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -891,7 +984,7 @@ export function RoomPage() {
       )}
 
       {/* Centered Immersive Media Stage + Reactions (dvh-balanced so Mood Dock never clips) */}
-      <div className="relative flex flex-1 min-h-0 flex-col items-center justify-center px-4 pt-2 pb-3.5 sm:px-6 sm:pt-3 sm:pb-4 gap-2.5">
+      <div className="relative flex flex-1 min-h-0 flex-col items-center justify-center px-2.5 pt-1.5 pb-2.5 sm:px-6 sm:pt-3 sm:pb-4 gap-2 sm:gap-2.5">
         <MediaStage
           currentTrack={currentTrack}
           resolvedArtworkUrl={resolvedArtworkUrl}

@@ -10,6 +10,7 @@ export interface FocusLyricsPanelProps {
   currentTime: number;
   duration: number;
   canSeek: boolean;
+  compact?: boolean;
   onSeek: (timeSec: number) => void;
 }
 
@@ -34,6 +35,7 @@ export function FocusLyricsPanel({
   currentTime,
   duration,
   canSeek,
+  compact = false,
   onSeek,
 }: FocusLyricsPanelProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -136,9 +138,16 @@ export function FocusLyricsPanel({
 
   if (!currentTrack) {
     return (
-      <div className="flex h-[300px] lg:h-[min(64vh,520px)] flex-col items-start justify-center px-2 text-white/40">
+      <div
+        className={cn(
+          'flex flex-col items-start justify-center px-2 text-white/40',
+          compact ? 'h-full w-full items-center text-center' : 'h-[300px] lg:h-[min(64vh,520px)]',
+        )}
+      >
         <Music2 className="mb-3 h-6 w-6 text-white/30" />
-        <p className="text-base font-medium text-white/60">Phụ đề đồng bộ sẽ xuất hiện tại đây</p>
+        <p className="text-sm sm:text-base font-medium text-white/60">
+          Phụ đề đồng bộ sẽ xuất hiện tại đây
+        </p>
         <p className="mt-1 text-xs text-white/35">
           Thêm một bài hát vào phòng để thưởng thức lời nhạc trôi theo thời gian thực.
         </p>
@@ -150,7 +159,12 @@ export function FocusLyricsPanel({
   const formattedOffset = `${offsetSec > 0 ? '+' : ''}${offsetSec.toFixed(1)}s`;
 
   return (
-    <div className="group/lyrics-panel relative flex h-[320px] lg:h-[min(64vh,520px)] w-full flex-col bg-transparent select-none">
+    <div
+      className={cn(
+        'group/lyrics-panel relative flex w-full flex-col bg-transparent select-none',
+        compact ? 'h-full min-h-0' : 'h-[320px] lg:h-[min(64vh,520px)]',
+      )}
+    >
       {/* Subtle Top Meta, Sync Offset Controls & Version Switcher */}
       <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2 min-w-0">
@@ -192,7 +206,7 @@ export function FocusLyricsPanel({
               <div
                 className={cn(
                   'inline-flex items-center gap-0.5 rounded-full border px-1 py-0.5 backdrop-blur-md transition-all duration-200',
-                  offsetSec !== 0
+                  offsetSec !== 0 || compact
                     ? 'opacity-100 border-white/20 bg-white/[0.08]'
                     : 'opacity-0 group-hover/lyrics-panel:opacity-100 focus-within:opacity-100 border-white/[0.08] bg-white/[0.035]',
                 )}
@@ -334,7 +348,7 @@ export function FocusLyricsPanel({
               }
               placeholder="Tìm tên bài & ca sĩ (VD: Yếu Đuối Hoàng Dũng)..."
               aria-label="Tìm lại lời bài hát"
-              className="h-8 flex-1 rounded-full border border-white/15 bg-white/[0.05] px-3.5 text-xs text-white placeholder:text-white/40 focus:border-white/35 focus:outline-none"
+              className="h-9 sm:h-8 flex-1 rounded-full border border-white/15 bg-white/[0.05] px-3.5 text-base sm:text-xs text-white placeholder:text-white/40 focus:border-white/35 focus:outline-none"
             />
             <button
               type="submit"
@@ -396,16 +410,24 @@ export function FocusLyricsPanel({
                     'w-full text-left origin-left transition-[opacity,filter,transform,color,text-shadow] duration-[280ms] ease-out focus:outline-none',
                     canSeek ? 'cursor-pointer hover:!opacity-95' : 'cursor-default',
                     isActive &&
-                      'text-white font-semibold text-xl md:text-2xl leading-relaxed opacity-100 scale-100 blur-0',
+                      (compact
+                        ? 'text-white font-semibold text-lg sm:text-xl leading-relaxed opacity-100 scale-100 blur-0'
+                        : 'text-white font-semibold text-xl md:text-2xl leading-relaxed opacity-100 scale-100 blur-0'),
                     !isActive &&
                       distance === 1 &&
-                      'text-white/90 text-lg md:text-xl leading-relaxed opacity-[0.55] blur-[0.4px] group-hover/lyrics:opacity-80 group-hover/lyrics:blur-0',
+                      (compact
+                        ? 'text-white/90 text-base sm:text-lg leading-relaxed opacity-[0.58] blur-[0.4px] group-hover/lyrics:opacity-80 group-hover/lyrics:blur-0'
+                        : 'text-white/90 text-lg md:text-xl leading-relaxed opacity-[0.55] blur-[0.4px] group-hover/lyrics:opacity-80 group-hover/lyrics:blur-0'),
                     !isActive &&
                       distance === 2 &&
-                      'text-white/85 text-lg md:text-xl leading-relaxed opacity-[0.32] blur-[1px] group-hover/lyrics:opacity-70 group-hover/lyrics:blur-0',
+                      (compact
+                        ? 'text-white/85 text-base sm:text-lg leading-relaxed opacity-[0.34] blur-[1px] group-hover/lyrics:opacity-70 group-hover/lyrics:blur-0'
+                        : 'text-white/85 text-lg md:text-xl leading-relaxed opacity-[0.32] blur-[1px] group-hover/lyrics:opacity-70 group-hover/lyrics:blur-0'),
                     !isActive &&
                       distance >= 3 &&
-                      'text-white/80 text-lg md:text-xl leading-relaxed opacity-[0.18] blur-[1.6px] group-hover/lyrics:opacity-55 group-hover/lyrics:blur-0',
+                      (compact
+                        ? 'text-white/80 text-base sm:text-lg leading-relaxed opacity-[0.2] blur-[1.5px] group-hover/lyrics:opacity-55 group-hover/lyrics:blur-0'
+                        : 'text-white/80 text-lg md:text-xl leading-relaxed opacity-[0.18] blur-[1.6px] group-hover/lyrics:opacity-55 group-hover/lyrics:blur-0'),
                   )}
                 >
                   {line.text}
@@ -460,7 +482,7 @@ export function FocusLyricsPanel({
                 }
                 placeholder="VD: Yếu Đuối Hoàng Dũng"
                 aria-label="Gõ tên bài hát để tìm lời"
-                className="h-9 w-full rounded-full border border-white/15 bg-white/[0.05] pl-8 pr-3.5 text-xs text-white placeholder:text-white/35 backdrop-blur-md focus:border-white/35 focus:bg-white/[0.08] focus:outline-none"
+                className="h-10 sm:h-9 w-full rounded-full border border-white/15 bg-white/[0.05] pl-8 pr-3.5 text-base sm:text-xs text-white placeholder:text-white/35 backdrop-blur-md focus:border-white/35 focus:bg-white/[0.08] focus:outline-none"
               />
             </div>
             <button

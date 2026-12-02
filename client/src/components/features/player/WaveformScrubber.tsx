@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 export interface WaveformScrubberProps {
@@ -10,7 +10,9 @@ export interface WaveformScrubberProps {
   onSeek: (timeSec: number) => void;
 }
 
-const BAR_COUNT = 68;
+const DESKTOP_BAR_COUNT = 68;
+const COMPACT_TABLET_BAR_COUNT = 48;
+const MOBILE_BAR_COUNT = 36;
 
 function formatWaveformTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
@@ -31,9 +33,8 @@ function hashSeed(input: string): number {
 
 function generateNaturalWaveform(seed: string, count: number): number[] {
   if (!seed) {
-    // Calm idle resting wave when no track is loaded
     return Array.from({ length: count }, (_, idx) => {
-      const t = idx / (count - 1);
+      const t = idx / Math.max(1, count - 1);
       return Number((0.2 + 0.14 * Math.sin(t * Math.PI * 3)).toFixed(3));
     });
   }
@@ -54,8 +55,7 @@ function generateNaturalWaveform(seed: string, count: number): number[] {
   const freqC = 13.0 + nextRand() * 6.0;
 
   return Array.from({ length: count }, (_, idx) => {
-    const t = idx / (count - 1);
-    // Natural song envelope: soft intro, full-bodied middle, gentle outro taper
+    const t = idx / Math.max(1, count - 1);
     const envelope = 0.34 + 0.66 * Math.pow(Math.sin(Math.PI * t), 0.45);
     const wave =
       0.52 +
@@ -66,6 +66,18 @@ function generateNaturalWaveform(seed: string, count: number): number[] {
     const raw = envelope * wave * transient;
     return Number(Math.min(1, Math.max(0.18, raw)).toFixed(3));
   });
+}
+
+function resolveBarCountForWidth(widthPx: number): number {
+  if (widthPx <= 0) {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      return MOBILE_BAR_COUNT;
+    }
+    return DESKTOP_BAR_COUNT;
+  }
+  if (widthPx < 280) return MOBILE_BAR_COUNT;
+  if (widthPx < 420) return COMPACT_TABLET_BAR_COUNT;
+  return DESKTOP_BAR_COUNT;
 }
 
 export function WaveformScrubber({
@@ -79,8 +91,33 @@ export function WaveformScrubber({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
+  const [barCount, setBarCount] = useState<number>(() => resolveBarCountForWidth(0));
 
-  const amplitudes = useMemo(() => generateNaturalWaveform(seed, BAR_COUNT), [seed]);
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const update = (w: number) => {
+      const next = resolveBarCountForWidth(w);
+      setBarCount((prev) => (prev === next ? prev : next));
+    };
+
+    update(el.getBoundingClientRect().width);
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        update(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const amplitudes = useMemo(
+    () => generateNaturalWaveform(seed, barCount),
+    [seed, barCount],
+  );
 
   const interactive = canSeek && duration > 0;
   const playbackRatio =
@@ -89,13 +126,13 @@ export function WaveformScrubber({
 
   const activeBarIdx =
     duration > 0
-      ? Math.min(BAR_COUNT - 1, Math.max(0, Math.floor(effectiveRatio * BAR_COUNT)))
+      ? Math.min(barCount - 1, Math.max(0, Math.floor(effectiveRatio * barCount)))
       : -1;
 
   const previewRatio = dragRatio ?? hoverRatio;
   const hoverBarIdx =
     interactive && previewRatio !== null
-      ? Math.min(BAR_COUNT - 1, Math.max(0, Math.floor(previewRatio * BAR_COUNT)))
+      ? Math.min(barCount - 1, Math.max(0, Math.floor(previewRatio * barCount)))
       : -1;
 
   const computePointerRatio = (clientX: number): number => {
@@ -165,16 +202,16 @@ export function WaveformScrubber({
     previewRatio !== null ? Math.min(94, Math.max(6, previewRatio * 100)) : 50;
 
   return (
-    <div className="flex items-center gap-3 select-none">
+    <div className="flex w-full min-w-0 items-center gap-2 sm:gap-3 select-none">
       {/* Elapsed Time */}
       <span
         style={{ fontVariantNumeric: 'tabular-nums' }}
-        className="w-10 text-right font-mono tabular-nums text-[11px] tracking-wider text-white/60 shrink-0"
+        className="w-9 sm:w-10 text-right font-mono tabular-nums text-[10.5px] sm:text-[11px] tracking-wider text-white/60 shrink-0"
       >
         {formatWaveformTime(dragRatio !== null ? dragRatio * duration : currentTime)}
       </span>
 
-      {/* Interactive Luminous Waveform Strip */}
+      {/* Interactive Luminous Waveform Strip (44px vertical touch target on mobile, never overflows horizontally) */}
       <div
         ref={trackRef}
         role="slider"
@@ -195,7 +232,7 @@ export function WaveformScrubber({
         }}
         onKeyDown={handleKeyDown}
         className={cn(
-          'group/wave relative flex h-8 flex-1 items-center justify-between gap-[2px] py-1 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/35 rounded-lg',
+          'group/wave relative flex h-11 sm:h-8 min-w-0 flex-1 items-center rounded-lg focus:outline-none focus-visible:ring-1 focus-visible:ring-white/35',
           interactive ? 'cursor-pointer touch-none' : 'cursor-default',
         )}
       >
@@ -203,77 +240,77 @@ export function WaveformScrubber({
         {interactive && previewRatio !== null && (
           <div
             style={{ left: `${clampedTooltipLeftPct}%` }}
-            className="pointer-events-none absolute -top-6 z-30 -translate-x-1/2 rounded-full border border-white/20 bg-black/75 px-2 py-0.5 font-mono tabular-nums text-[10px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.5)] backdrop-blur-md"
+            className="pointer-events-none absolute -top-5 sm:-top-6 z-30 -translate-x-1/2 rounded-full border border-white/20 bg-black/80 px-2 py-0.5 font-mono tabular-nums text-[10px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.5)] backdrop-blur-md"
           >
             {formatWaveformTime(previewTimeSec)}
           </div>
         )}
 
-        {amplitudes.map((amp, idx) => {
-          const isPlayhead = duration > 0 && idx === activeBarIdx;
-          const isPlayed = duration > 0 && idx < activeBarIdx;
-          const isForwardPreview =
-            hoverBarIdx > activeBarIdx && idx > activeBarIdx && idx <= hoverBarIdx;
-          const isBackwardDimmed =
-            hoverBarIdx >= 0 &&
-            hoverBarIdx < activeBarIdx &&
-            idx > hoverBarIdx &&
-            idx <= activeBarIdx;
+        <div className="flex h-6 w-full min-w-0 items-center justify-between gap-[1.5px] sm:gap-[2px]">
+          {amplitudes.map((amp, idx) => {
+            const isPlayhead = duration > 0 && idx === activeBarIdx;
+            const isPlayed = duration > 0 && idx < activeBarIdx;
+            const isForwardPreview =
+              hoverBarIdx > activeBarIdx && idx > activeBarIdx && idx <= hoverBarIdx;
+            const isBackwardDimmed =
+              hoverBarIdx >= 0 &&
+              hoverBarIdx < activeBarIdx &&
+              idx > hoverBarIdx &&
+              idx <= activeBarIdx;
+            const isNearPlayhead =
+              isPlayed && !isBackwardDimmed && activeBarIdx - idx <= 3;
 
-          const isNearPlayhead =
-            isPlayed && !isBackwardDimmed && activeBarIdx - idx <= 3;
+            const cursorDist = hoverBarIdx >= 0 ? Math.abs(idx - hoverBarIdx) : 99;
+            const tactileBoost =
+              cursorDist === 0 ? 1.16 : cursorDist === 1 ? 1.09 : cursorDist === 2 ? 1.04 : 1;
+            const heightPct = Math.min(100, Math.max(18, Math.round(amp * 100 * tactileBoost)));
 
-          // Subtle tactile lift around hovered bar
-          const cursorDist = hoverBarIdx >= 0 ? Math.abs(idx - hoverBarIdx) : 99;
-          const tactileBoost =
-            cursorDist === 0 ? 1.16 : cursorDist === 1 ? 1.09 : cursorDist === 2 ? 1.04 : 1;
-          const heightPct = Math.min(100, Math.max(18, Math.round(amp * 100 * tactileBoost)));
-
-          const barDynamicStyle: React.CSSProperties = {
-            height: `${heightPct}%`,
-            ...(isPlayhead
-              ? {
-                  backgroundColor: 'var(--vibe-accent, #ffffff)',
-                  boxShadow:
-                    '0 0 12px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.85), 0 0 4px rgba(255, 255, 255, 0.8)',
-                }
-              : isPlayed && !isBackwardDimmed
+            const barDynamicStyle: React.CSSProperties = {
+              height: `${heightPct}%`,
+              ...(isPlayhead
                 ? {
-                    background:
-                      'linear-gradient(to top, rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.78), var(--vibe-accent, #ffffff))',
-                    boxShadow: isNearPlayhead
-                      ? '0 0 8px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.65)'
-                      : '0 0 4px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.25)',
+                    backgroundColor: 'var(--vibe-accent, #ffffff)',
+                    boxShadow:
+                      '0 0 12px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.85), 0 0 4px rgba(255, 255, 255, 0.8)',
                   }
-                : isBackwardDimmed
+                : isPlayed && !isBackwardDimmed
                   ? {
-                      backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.42)',
+                      background:
+                        'linear-gradient(to top, rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.78), var(--vibe-accent, #ffffff))',
+                      boxShadow: isNearPlayhead
+                        ? '0 0 8px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.65)'
+                        : '0 0 4px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.25)',
                     }
-                  : isForwardPreview
+                  : isBackwardDimmed
                     ? {
-                        backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.45)',
+                        backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.42)',
                       }
-                    : undefined),
-          };
+                    : isForwardPreview
+                      ? {
+                          backgroundColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.45)',
+                        }
+                      : undefined),
+            };
 
-          return (
-            <span
-              key={idx}
-              style={barDynamicStyle}
-              className={cn(
-                'w-[2.5px] sm:w-[3px] rounded-full transition-[height,background-color,opacity,box-shadow] duration-200',
-                isPlayhead && isPlaying && 'animate-playhead-pulse',
-                !isPlayhead && !isPlayed && !isForwardPreview && 'bg-white/20',
-              )}
-            />
-          );
-        })}
+            return (
+              <span
+                key={idx}
+                style={barDynamicStyle}
+                className={cn(
+                  'min-w-[1.5px] max-w-[3px] flex-1 rounded-full transition-[height,background-color,opacity,box-shadow] duration-200',
+                  isPlayhead && isPlaying && 'animate-playhead-pulse',
+                  !isPlayhead && !isPlayed && !isForwardPreview && 'bg-white/20',
+                )}
+              />
+            );
+          })}
+        </div>
       </div>
 
       {/* Total Duration */}
       <span
         style={{ fontVariantNumeric: 'tabular-nums' }}
-        className="w-10 font-mono tabular-nums text-[11px] tracking-wider text-white/60 shrink-0"
+        className="w-9 sm:w-10 font-mono tabular-nums text-[10.5px] sm:text-[11px] tracking-wider text-white/60 shrink-0"
       >
         {formatWaveformTime(duration)}
       </span>

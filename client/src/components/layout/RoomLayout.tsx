@@ -42,7 +42,7 @@ export function RoomLayout({
   return (
     <div
       style={style}
-      className="vibe-accent-scope relative flex h-dvh w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row"
+      className="vibe-accent-scope relative flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[#09090d] text-text-primary lg:flex-row"
     >
       {/* Ambient Backdrop Layer */}
       {backdrop}
@@ -81,18 +81,18 @@ export function RoomLayout({
       )}
 
       {/* Mobile Top Header */}
-      <div className="relative z-10 flex h-12 items-center justify-between border-b border-white/[0.07] bg-black/35 backdrop-blur-xl px-4 lg:hidden shrink-0">
+      <div className="relative z-10 flex min-h-12 items-center justify-between border-b border-white/[0.07] bg-black/35 backdrop-blur-xl px-3 pt-[env(safe-area-inset-top)] lg:hidden shrink-0">
         <Button
           variant="ghost"
           size="icon"
           onClick={() => setMobileMenuOpen(true)}
           aria-label="Mở menu"
-          className="h-8 w-8"
+          className="h-10 w-10"
         >
           <Menu className="h-5 w-5" />
         </Button>
         <span className="text-sm font-bold tracking-tight">VibeRoom</span>
-        <div className="w-8" />
+        <div className="w-10" />
       </div>
 
       {/* Column 2: Main Stage (Flexible, single-viewport locked on desktop) */}
@@ -127,16 +127,16 @@ export function RoomLayout({
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation Bar (iOS Safari Safe-Area Aware) */}
       <nav
         aria-label="Điều hướng phòng"
-        className="relative z-10 flex h-14 items-center justify-around border-t border-white/[0.08] bg-black/45 backdrop-blur-xl px-2 lg:hidden shrink-0"
+        className="relative z-10 flex min-h-14 items-center justify-around border-t border-white/[0.08] bg-black/55 backdrop-blur-2xl px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:hidden shrink-0"
       >
         <button
           type="button"
           onClick={() => setMobileTab('stage')}
           className={cn(
-            'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
+            'flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
             mobileTab === 'stage' ? 'text-white' : 'text-white/55',
           )}
         >
@@ -147,7 +147,7 @@ export function RoomLayout({
           type="button"
           onClick={() => setMobileTab('collab')}
           className={cn(
-            'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
+            'flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
             mobileTab === 'collab' ? 'text-white' : 'text-white/55',
           )}
         >
@@ -161,7 +161,7 @@ export function RoomLayout({
           type="button"
           onClick={() => setMobileTab('friends')}
           className={cn(
-            'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
+            'flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium cursor-pointer',
             mobileTab === 'friends' ? 'text-white' : 'text-white/55',
           )}
         >
