@@ -17,6 +17,7 @@ import {
   RefreshCw,
   SkipForward,
   Sliders,
+  Sparkles,
   Subtitles,
   Video,
   Volume2,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AmbientMixer } from '@/components/features/ambient/AmbientMixer';
 import { Tooltip } from '@/components/ui';
+import { useLiquidSheen } from '@/hooks/useLiquidSheen';
 import { usePlayerClockStore } from '@/hooks/useSyncedLyrics';
 import { cn } from '@/lib/utils';
 import { getApiErrorCode } from '@/services/api';
@@ -52,10 +54,13 @@ export interface MediaStageProps {
   isHost: boolean;
   zenMode: boolean;
   lyricsOpen?: boolean;
+  lyricsPickerOpen?: boolean;
   isPipSupported?: boolean;
   isPipOpen?: boolean;
   onToggleZenMode: () => void;
   onToggleLyrics?: () => void;
+  onOpenLyricsPicker?: () => void;
+  onLyricsPickerOpenChange?: (open: boolean) => void;
   onTogglePip?: () => void;
   onDisplayModeChange?: (mode: 'artwork' | 'video') => void;
   onHostSync: (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => void;
@@ -68,6 +73,21 @@ export interface MediaStageProps {
 const SYNC_DRIFT_THRESHOLD_SEC = 1.5;
 const AUTO_SEEK_COOLDOWN_MS = 2000;
 const UNVEIL_AFTER_PLAY_MS = 420;
+
+function parseArtworkCardMeta(
+  rawTitle: string,
+  sourceLabel: string,
+): { title: string; subtitle: string } {
+  const match = rawTitle.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (match) {
+    const left = match[1].trim();
+    const right = match[2].trim();
+    if (left.length >= 2 && right.length >= 2) {
+      return { title: right, subtitle: `${left} · ${sourceLabel}` };
+    }
+  }
+  return { title: rawTitle, subtitle: sourceLabel };
+}
 
 interface ConsoleUtilityButtonProps {
   active?: boolean;
@@ -118,10 +138,13 @@ export function MediaStage({
   isHost,
   zenMode,
   lyricsOpen = true,
+  lyricsPickerOpen = false,
   isPipSupported = false,
   isPipOpen = false,
   onToggleZenMode,
   onToggleLyrics,
+  onOpenLyricsPicker,
+  onLyricsPickerOpenChange,
   onTogglePip,
   onDisplayModeChange,
   onHostSync,
@@ -131,6 +154,8 @@ export function MediaStage({
   onTrackError,
 }: MediaStageProps) {
   const queryClient = useQueryClient();
+  const consoleSheen = useLiquidSheen<HTMLDivElement>();
+  const lyricsPillSheen = useLiquidSheen<HTMLButtonElement>();
   const ytPlayerRef = useRef<HTMLVideoElement | null>(null);
   const scBridgeRef = useRef<SoundCloudBridgeHandle | null>(null);
   const positionRef = useRef<number>(0);
@@ -722,16 +747,16 @@ export function MediaStage({
               </div>
             )}
 
-            {/* Universal Adaptive Artwork Stage (shown for SoundCloud, Idle, or YouTube Artwork mode) */}
+            {/* Universal Adaptive Artwork Stage (Unified Liquid Glass Artwork Card) */}
             {!showVideoSurface && (
               <div
                 className={cn(
                   'relative z-10 flex h-full w-full items-center justify-center p-2.5 sm:p-4 text-center [container-type:inline-size]',
                   zenMode
                     ? showTwoColumnFocusLyrics
-                      ? '[--art-max-h:160px] sm:[--art-max-h:192px] lg:[--art-max-h:208px]'
-                      : '[--art-max-h:176px] sm:[--art-max-h:212px] lg:[--art-max-h:228px]'
-                    : '[--art-max-h:172px] sm:[--art-max-h:168px] lg:[--art-max-h:176px]',
+                      ? '[--art-max-h:120px] sm:[--art-max-h:148px] lg:[--art-max-h:164px]'
+                      : '[--art-max-h:132px] sm:[--art-max-h:164px] lg:[--art-max-h:180px]'
+                    : '[--art-max-h:126px] sm:[--art-max-h:122px] lg:[--art-max-h:132px]',
                 )}
               >
                 {safeArtworkUrl && (
@@ -758,78 +783,123 @@ export function MediaStage({
                 />
 
                 {currentTrack ? (
-                  <div
-                    key={currentTrack.id}
-                    className="relative z-10 flex items-center justify-center animate-artwork-enter"
-                  >
-                    <div
-                      onPointerUp={handleArtworkPointerUp}
-                      style={{
-                        aspectRatio: String(effectiveArtworkRatio),
-                        height: `min(var(--art-max-h), calc(82cqw / ${effectiveArtworkRatio}))`,
-                        boxShadow:
-                          '0 28px 70px -16px rgba(0, 0, 0, 0.72), 0 0 60px -18px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.28)',
-                      }}
-                      className={cn(
-                        'group/artwork relative overflow-hidden rounded-2xl ring-1 ring-white/[0.15] transition-all duration-500 ease-out',
-                        isPlaying
-                          ? 'scale-100 saturate-100 opacity-100'
-                          : 'scale-[0.96] saturate-[0.88] opacity-95',
-                      )}
-                    >
-                      {safeArtworkUrl ? (
-                        <img
-                          src={safeArtworkUrl}
-                          alt={currentTrack.trackTitle}
-                          onLoad={handlePrimaryArtworkLoad}
-                          onError={markArtworkFallback}
-                          style={{
-                            transform: artworkZoom > 1 ? `scale(${artworkZoom})` : undefined,
-                          }}
-                          className="h-full w-full object-cover object-center transition-transform duration-300"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
-                          <Disc3
-                            className={cn(
-                              'h-12 w-12 text-white/70',
-                              isPlaying && 'animate-spin',
-                            )}
-                          />
-                        </div>
-                      )}
-
+                  (() => {
+                    const cardMeta = parseArtworkCardMeta(
+                      currentTrack.trackTitle,
+                      sourceDisplayLabel,
+                    );
+                    return (
                       <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
-                      />
-
-                      {/* Subtle Hover / Tap-to-Reveal Aspect Ratio Switcher Pill */}
-                      {safeArtworkUrl && (
+                        key={currentTrack.id}
+                        className="relative z-10 flex flex-col items-center justify-center animate-artwork-enter"
+                      >
+                        {/* Unified Liquid Glass Artwork Card */}
                         <div
+                          style={{
+                            boxShadow:
+                              '0 28px 70px -16px rgba(0, 0, 0, 0.72), 0 0 60px -18px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.28)',
+                          }}
                           className={cn(
-                            'absolute bottom-2 right-2 z-20 opacity-0 transition-opacity duration-200 [@media(hover:hover)]:group-hover/artwork:opacity-100 focus-within:opacity-100',
-                            touchCropRevealed && 'opacity-100',
+                            'liquid-glass-card flex flex-col items-stretch overflow-hidden rounded-[24px] sm:rounded-[28px] transition-all duration-500 ease-out',
+                            isPlaying
+                              ? 'scale-100 saturate-100 opacity-100'
+                              : 'scale-[0.96] saturate-[0.88] opacity-95',
                           )}
                         >
-                          <Tooltip
-                            side="top"
-                            content={`Tỷ lệ khung ảnh: ${ARTWORK_PRESET_LABELS[activeCropPreset]} (nhấn để đổi)`}
+                          {/* Top Adaptive Artwork Frame */}
+                          <div
+                            onPointerUp={handleArtworkPointerUp}
+                            style={{
+                              aspectRatio: String(effectiveArtworkRatio),
+                              height: `min(var(--art-max-h), calc(80cqw / ${effectiveArtworkRatio}))`,
+                            }}
+                            className="group/artwork relative overflow-hidden"
                           >
-                            <button
-                              type="button"
-                              onClick={handleCycleCropPreset}
-                              aria-label={`Đổi tỷ lệ ảnh bìa (hiện tại: ${ARTWORK_PRESET_LABELS[activeCropPreset]})`}
-                              className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white/90 backdrop-blur-md shadow-md transition-colors hover:border-white/35 hover:bg-black/80 hover:text-white cursor-pointer"
-                            >
-                              <Crop className="h-2.5 w-2.5 text-white/75" />
-                              <span>{ARTWORK_PRESET_LABELS[activeCropPreset]}</span>
-                            </button>
-                          </Tooltip>
+                            {safeArtworkUrl ? (
+                              <img
+                                src={safeArtworkUrl}
+                                alt={currentTrack.trackTitle}
+                                onLoad={handlePrimaryArtworkLoad}
+                                onError={markArtworkFallback}
+                                style={{
+                                  transform: artworkZoom > 1 ? `scale(${artworkZoom})` : undefined,
+                                }}
+                                className="h-full w-full object-cover object-center transition-transform duration-300"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-white/[0.06]">
+                                <Disc3
+                                  className={cn(
+                                    'h-12 w-12 text-white/70',
+                                    isPlaying && 'animate-spin',
+                                  )}
+                                />
+                              </div>
+                            )}
+
+                            {/* Subtle Hover / Tap-to-Reveal Aspect Ratio Switcher Pill */}
+                            {safeArtworkUrl && (
+                              <div
+                                className={cn(
+                                  'absolute bottom-2 right-2 z-20 opacity-0 transition-opacity duration-200 [@media(hover:hover)]:group-hover/artwork:opacity-100 focus-within:opacity-100',
+                                  touchCropRevealed && 'opacity-100',
+                                )}
+                              >
+                                <Tooltip
+                                  side="top"
+                                  content={`Tỷ lệ khung ảnh: ${ARTWORK_PRESET_LABELS[activeCropPreset]} (nhấn để đổi)`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={handleCycleCropPreset}
+                                    aria-label={`Đổi tỷ lệ ảnh bìa (hiện tại: ${ARTWORK_PRESET_LABELS[activeCropPreset]})`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white/90 backdrop-blur-md shadow-md transition-colors hover:border-white/35 hover:bg-black/80 hover:text-white cursor-pointer"
+                                  >
+                                    <Crop className="h-2.5 w-2.5 text-white/75" />
+                                    <span>{ARTWORK_PRESET_LABELS[activeCropPreset]}</span>
+                                  </button>
+                                </Tooltip>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Seamless Frosted Footer Strip */}
+                          <div
+                            style={{
+                              background:
+                                'linear-gradient(180deg, rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.14) 0%, rgba(12, 14, 22, 0.52) 100%)',
+                              backdropFilter: 'blur(22px) saturate(180%)',
+                              WebkitBackdropFilter: 'blur(22px) saturate(180%)',
+                            }}
+                            className="w-0 min-w-full border-t border-white/15 px-3.5 py-2 sm:px-4 sm:py-2.5 text-left"
+                          >
+                            <p className="truncate text-xs sm:text-sm font-semibold leading-snug text-white">
+                              {cardMeta.title}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] sm:text-xs text-white/65">
+                              {cardMeta.subtitle}
+                            </p>
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  </div>
+
+                        {/* Floating Liquid Glass "Đổi bản lời" Pill (Desktop & Tablet >= sm) */}
+                        {onOpenLyricsPicker && (
+                          <button
+                            type="button"
+                            onClick={onOpenLyricsPicker}
+                            {...lyricsPillSheen}
+                            aria-label="Đổi bản lời bài hát"
+                            className="liquid-glass-pill liquid-sheen-surface mt-2.5 hidden sm:inline-flex h-7 items-center rounded-full px-3 text-[11px] font-medium text-white/85 hover:text-white cursor-pointer"
+                          >
+                            <span className="relative z-[1] inline-flex items-center gap-1.5">
+                              <Sparkles className="h-3 w-3 text-white/80" />
+                              <span>Đổi bản lời</span>
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()
                 ) : (
                   <div className="relative z-10 flex flex-col items-center gap-2.5 text-white/60">
                     <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.05] ring-1 ring-white/10">
@@ -875,25 +945,27 @@ export function MediaStage({
           </div>
         </div>
 
-        {/* Luminous Waveform Console (Refractive Monochrome Glass Dock) */}
+        {/* Luminous Waveform Console (Apple Liquid Glass Dock + 60fps Pointer Sheen) */}
         <div
+          {...consoleSheen}
           className={cn(
-            'relative z-20 rounded-[22px] bg-gradient-to-b from-white/[0.09] via-white/[0.04] to-black/25 backdrop-blur-2xl border border-white/[0.12] px-3.5 py-2.5 sm:px-5 sm:py-3.5 shadow-[0_16px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] transition-opacity duration-300 space-y-2 sm:space-y-2.5',
-            zenMode && 'opacity-80 hover:opacity-100 focus-within:opacity-100',
+            'liquid-glass-dock liquid-sheen-surface z-20 rounded-2xl sm:rounded-[26px] px-3.5 py-2.5 sm:px-5 sm:py-3.5 transition-opacity duration-300',
+            zenMode && 'opacity-85 hover:opacity-100 focus-within:opacity-100',
           )}
         >
-          {/* Top Strip: Adaptive Waveform Scrubber */}
-          <WaveformScrubber
-            seed={currentTrack ? `${currentTrack.trackUrl}::${currentTrack.trackTitle}` : ''}
-            currentTime={position}
-            duration={displayDuration}
-            isPlaying={effectivePlaying}
-            canSeek={isHost && Boolean(currentTrack)}
-            onSeek={handleSeek}
-          />
+          <div className="relative z-[1] space-y-2 sm:space-y-2.5">
+            {/* Top Strip: Adaptive Waveform Scrubber */}
+            <WaveformScrubber
+              seed={currentTrack ? `${currentTrack.trackUrl}::${currentTrack.trackTitle}` : ''}
+              currentTime={position}
+              duration={displayDuration}
+              isPlaying={effectivePlaying}
+              canSeek={isHost && Boolean(currentTrack)}
+              onSeek={handleSeek}
+            />
 
-          {/* Bottom 3-Zone Boutique Audio Console */}
-          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3 pt-0.5">
+            {/* Bottom 3-Zone Boutique Audio Console */}
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3 pt-0.5">
             {/* Zone 1 (Left): Mini Vinyl Disc + Live Sync Identity */}
             <div className="flex items-center gap-2.5 min-w-0">
               <div
@@ -1246,6 +1318,7 @@ export function MediaStage({
               </div>
             </div>
           </div>
+          </div>
         </div>
       </div>
 
@@ -1257,6 +1330,8 @@ export function MediaStage({
             currentTime={position}
             duration={displayDuration}
             canSeek={isHost}
+            pickerOpen={lyricsPickerOpen}
+            onPickerOpenChange={onLyricsPickerOpenChange}
             onSeek={handleSeek}
           />
         </div>

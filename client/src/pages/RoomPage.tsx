@@ -152,6 +152,7 @@ export function RoomPage() {
   const [inviteInput, setInviteInput] = useState(inviteCodeParam);
   const [zenMode, setZenMode] = useState(false);
   const [focusLyricsOpen, setFocusLyricsOpen] = useState(true);
+  const [lyricsPickerTrackId, setLyricsPickerTrackId] = useState<string | null>(null);
   const [stageDisplayMode, setStageDisplayMode] = useState<'artwork' | 'video'>('artwork');
   const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
   const [copied, setCopied] = useState(false);
@@ -183,6 +184,21 @@ export function RoomPage() {
     queueItems.find((q) => q.status === 'PLAYING') ??
     queueItems.find((q) => q.status === 'WAITING') ??
     null;
+
+  const isLyricsPickerOpen = Boolean(
+    currentTrack?.id && lyricsPickerTrackId === currentTrack.id,
+  );
+
+  const handleOpenLyricsPicker = () => {
+    if (!currentTrack?.id) return;
+    setZenMode(true);
+    setFocusLyricsOpen(true);
+    setLyricsPickerTrackId(currentTrack.id);
+  };
+
+  const handleLyricsPickerOpenChange = (open: boolean) => {
+    setLyricsPickerTrackId(open && currentTrack?.id ? currentTrack.id : null);
+  };
 
   const resolvedArtworkUrl = deriveArtworkUrl(currentTrack);
   const artworkAccent = useArtworkAccent(resolvedArtworkUrl, currentTrack?.trackUrl);
@@ -782,7 +798,7 @@ export function RoomPage() {
               type="button"
               onClick={() => setSeatMapOpen(true)}
               aria-label="Mở sơ đồ chỗ ngồi không gian"
-              className="relative inline-flex h-9 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2 sm:px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
+              className="liquid-glass-pill relative inline-flex h-9 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-2.5 text-xs text-white/85 hover:text-white cursor-pointer"
             >
               {myPresence?.activity ? (
                 <ActivityIconGlyph
@@ -816,7 +832,7 @@ export function RoomPage() {
               type="button"
               onClick={() => setMembersOpen(true)}
               aria-label="Danh sách thành viên"
-              className="inline-flex h-9 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 px-2 sm:px-2.5 text-xs text-white/85 hover:bg-white/10 transition-colors cursor-pointer"
+              className="liquid-glass-pill inline-flex h-9 sm:h-8 items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-2.5 text-xs text-white/85 hover:text-white cursor-pointer"
             >
               <Users className="h-3.5 w-3.5 text-white/70" />
               <span className="font-mono">{activeParticipants.length}</span>
@@ -896,13 +912,13 @@ export function RoomPage() {
               onClick={() => setMobileMoreOpen((v) => !v)}
               aria-label="Mở menu thao tác phòng"
               aria-expanded={mobileMoreOpen}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] ring-1 ring-white/10 text-white/80 hover:bg-white/12 hover:text-white transition-colors cursor-pointer"
+              className="liquid-glass-pill inline-flex h-9 w-9 items-center justify-center rounded-full text-white/85 hover:text-white cursor-pointer"
             >
               <MoreVertical className="h-4 w-4" />
             </button>
 
             {mobileMoreOpen && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-white/15 bg-[#10121c]/95 p-1.5 backdrop-blur-2xl shadow-2xl">
+              <div className="liquid-glass-popover absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl p-1.5">
                 <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2 text-[11px] text-white/55">
                   <span className="font-mono">#{activeRoom.roomCode}</span>
                   {activeRoom.isPrivate && activeRoom.inviteCode ? (
@@ -992,10 +1008,13 @@ export function RoomPage() {
           isHost={activeIsHost}
           zenMode={zenMode}
           lyricsOpen={focusLyricsOpen}
+          lyricsPickerOpen={isLyricsPickerOpen}
           isPipSupported={isPipSupported}
           isPipOpen={isPipOpen}
           onToggleZenMode={() => setZenMode((v) => !v)}
           onToggleLyrics={() => setFocusLyricsOpen((v) => !v)}
+          onOpenLyricsPicker={handleOpenLyricsPicker}
+          onLyricsPickerOpenChange={handleLyricsPickerOpenChange}
           onTogglePip={() => void toggleCompanion()}
           onDisplayModeChange={setStageDisplayMode}
           onHostSync={handleHostSync}

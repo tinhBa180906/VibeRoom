@@ -558,7 +558,7 @@ export function QueueList({
                       'rounded-full px-2.5 py-1 text-[11px] transition-all cursor-pointer',
                       active
                         ? 'bg-white font-medium text-zinc-950 shadow-sm'
-                        : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.09] hover:text-white',
+                        : 'liquid-glass-pill text-white/70 hover:text-white',
                     )}
                   >
                     {tab.label}
@@ -1076,7 +1076,7 @@ export function QueueList({
                       }}
                     >
                       {activeDragItem ? (
-                        <div className="flex items-center gap-2 rounded-xl border border-white/25 bg-[#141622]/90 backdrop-blur-2xl p-2 shadow-[0_18px_44px_rgba(0,0,0,0.6)] scale-[1.02] cursor-grabbing select-none">
+                        <div className="liquid-glass-popover flex items-center gap-2 rounded-xl p-2 scale-[1.02] cursor-grabbing select-none">
                           <span className="flex h-6 w-3.5 shrink-0 items-center justify-center text-white/80">
                             <GripVertical className="h-3.5 w-3.5" />
                           </span>
