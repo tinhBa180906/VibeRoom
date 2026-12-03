@@ -52,8 +52,8 @@ export function PomodoroWidget({ isHost, state, onControl }: PomodoroWidgetProps
 
   return (
     <>
-      {/* Desktop (>= lg): Full Inline Pomodoro Bar — 100% preserved */}
-      <div className="hidden lg:inline-flex items-center gap-2 rounded-full border border-border-strong bg-surface-elevated/90 px-3 py-1.5 shadow-sm">
+      {/* Desktop (>= lg): Full Inline Pomodoro Bar — Apple Liquid Glass Pill */}
+      <div className="liquid-glass-pill hidden lg:inline-flex items-center gap-2 rounded-full px-3 py-1.5">
         <Badge variant={state.phase === 'FOCUS' ? 'primary' : 'accent'} className="text-[10px]">
           {state.phase === 'FOCUS' ? (
             <>
@@ -132,10 +132,8 @@ export function PomodoroWidget({ isHost, state, onControl }: PomodoroWidgetProps
           aria-expanded={popoverOpen}
           aria-label="Đồng hồ Pomodoro"
           className={cn(
-            'inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors cursor-pointer',
-            isRunning
-              ? 'border-white/20 bg-white/[0.1] text-white'
-              : 'border-white/10 bg-white/[0.06] text-white/80 hover:bg-white/10',
+            'liquid-glass-pill inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium cursor-pointer',
+            isRunning ? 'text-white' : 'text-white/80 hover:text-white',
           )}
         >
           {state.phase === 'FOCUS' ? (
@@ -149,7 +147,7 @@ export function PomodoroWidget({ isHost, state, onControl }: PomodoroWidgetProps
         </button>
 
         {popoverOpen && (
-          <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-white/15 bg-[#10121c]/95 p-3 text-white shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-2xl space-y-2.5">
+          <div className="liquid-glass-popover absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl p-3 text-white space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/85">
                 {state.phase === 'FOCUS' ? (

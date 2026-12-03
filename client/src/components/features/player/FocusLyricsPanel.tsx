@@ -11,6 +11,8 @@ export interface FocusLyricsPanelProps {
   duration: number;
   canSeek: boolean;
   compact?: boolean;
+  pickerOpen?: boolean;
+  onPickerOpenChange?: (open: boolean) => void;
   onSeek: (timeSec: number) => void;
 }
 
@@ -36,6 +38,8 @@ export function FocusLyricsPanel({
   duration,
   canSeek,
   compact = false,
+  pickerOpen,
+  onPickerOpenChange,
   onSeek,
 }: FocusLyricsPanelProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -71,8 +75,18 @@ export function FocusLyricsPanel({
   });
 
   const draftInput = uiSearchState.trackKey === trackIdentity ? uiSearchState.draft : '';
-  const isManualSearchOpen =
+  const localSearchOpen =
     uiSearchState.trackKey === trackIdentity ? uiSearchState.searchOpen : false;
+  const isManualSearchOpen = pickerOpen !== undefined ? pickerOpen : localSearchOpen;
+
+  const setPickerVisibility = (nextOpen: boolean) => {
+    setUiSearchState((prev) => ({
+      trackKey: trackIdentity,
+      draft: prev.trackKey === trackIdentity ? prev.draft : '',
+      searchOpen: nextOpen,
+    }));
+    onPickerOpenChange?.(nextOpen);
+  };
 
   // Smoothly position active synced line around ~40% (38%–42% sweet spot) from top
   useEffect(() => {
@@ -123,6 +137,7 @@ export function FocusLyricsPanel({
       draft: trimmed,
       searchOpen: false,
     });
+    onPickerOpenChange?.(false);
   };
 
   const handleResetAutoQuery = () => {
@@ -134,6 +149,7 @@ export function FocusLyricsPanel({
       draft: '',
       searchOpen: false,
     });
+    onPickerOpenChange?.(false);
   };
 
   if (!currentTrack) {
@@ -265,18 +281,12 @@ export function FocusLyricsPanel({
 
             <button
               type="button"
-              onClick={() =>
-                setUiSearchState((prev) => ({
-                  trackKey: trackIdentity,
-                  draft: prev.trackKey === trackIdentity ? prev.draft : '',
-                  searchOpen: !(prev.trackKey === trackIdentity && prev.searchOpen),
-                }))
-              }
+              onClick={() => setPickerVisibility(!isManualSearchOpen)}
               title="Đổi bản lời hoặc tìm kiếm thủ công"
               className={cn(
-                'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] transition-colors cursor-pointer',
+                'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition-colors cursor-pointer',
                 isManualSearchOpen
-                  ? 'bg-white/[0.12] text-white'
+                  ? 'liquid-glass-pill text-white'
                   : 'text-white/45 hover:bg-white/[0.06] hover:text-white/85',
               )}
             >
@@ -287,9 +297,9 @@ export function FocusLyricsPanel({
         )}
       </div>
 
-      {/* Candidate Picker & Manual Search Drawer */}
+      {/* Candidate Picker & Manual Search Drawer (Apple Liquid Glass Popover) */}
       {isManualSearchOpen && lyrics?.mode !== 'none' && (
-        <div className="mb-2.5 space-y-2 rounded-2xl border border-white/[0.1] bg-black/45 p-2.5 backdrop-blur-xl">
+        <div className="liquid-glass-popover mb-2.5 space-y-2 rounded-2xl p-2.5">
           {candidates.length > 1 && (
             <div className="space-y-1">
               <p className="px-1 text-[10px] font-medium uppercase tracking-wider text-white/40">
@@ -306,11 +316,7 @@ export function FocusLyricsPanel({
                       onClick={() => {
                         userScrolledUntilRef.current = 0;
                         selectCandidateForTrack(cand.id);
-                        setUiSearchState((prev) => ({
-                          ...prev,
-                          trackKey: trackIdentity,
-                          searchOpen: false,
-                        }));
+                        setPickerVisibility(false);
                       }}
                       className={cn(
                         'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11px] transition-colors cursor-pointer',
