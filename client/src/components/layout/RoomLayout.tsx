@@ -105,11 +105,11 @@ export function RoomLayout({
         {mainStage}
       </main>
 
-      {/* Column 3: Collaboration Panel (~340px, Glassmorphism, hidden in Zen Mode) */}
+      {/* Column 3: Collaboration Panel (~340px, Floating Translucent Glass on lg, readable 72% on mobile) */}
       {!zenMode && (
         <aside
           className={cn(
-            'relative z-10 w-full lg:w-[340px] shrink-0 border-l border-white/[0.06] bg-[#0a0b10]/55 backdrop-blur-2xl flex-col min-h-0',
+            'relative z-10 w-full min-w-0 lg:w-[340px] shrink-0 border-l border-white/[0.08] bg-[#090b12]/72 lg:bg-[#090b12]/42 backdrop-blur-2xl flex-col min-h-0',
             mobileTab === 'collab' ? 'flex flex-1 lg:flex-initial' : 'hidden lg:flex',
           )}
         >
