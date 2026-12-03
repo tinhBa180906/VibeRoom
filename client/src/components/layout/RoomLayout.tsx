@@ -49,7 +49,7 @@ export function RoomLayout({
 
       {/* Column 1: Left Navigation & Social Sidebar (Desktop — hidden smoothly in Zen Mode) */}
       {!zenMode && (
-        <div className="relative z-10 hidden lg:block shrink-0">
+        <div className="relative z-20 hidden lg:block shrink-0">
           <Sidebar
             collapsed={sidebarCollapsed}
             onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
@@ -95,10 +95,10 @@ export function RoomLayout({
         <div className="w-10" />
       </div>
 
-      {/* Column 2: Main Stage (Flexible, single-viewport locked on desktop) */}
+      {/* Column 2: Main Stage (No z-index stacking context so Cinema Glass fixed MV stays at z-0 behind Sidebar/Aside) */}
       <main
         className={cn(
-          'relative z-10 flex-1 min-w-0 min-h-0 flex-col overflow-y-auto lg:overflow-hidden',
+          'relative flex-1 min-w-0 min-h-0 flex-col overflow-y-auto lg:overflow-hidden',
           mobileTab === 'stage' ? 'flex' : 'hidden lg:flex',
         )}
       >
@@ -109,7 +109,7 @@ export function RoomLayout({
       {!zenMode && (
         <aside
           className={cn(
-            'relative z-10 w-full min-w-0 lg:w-[340px] shrink-0 border-l border-white/[0.08] bg-[#090b12]/72 lg:bg-[#090b12]/42 backdrop-blur-2xl flex-col min-h-0',
+            'relative z-20 w-full min-w-0 lg:w-[340px] shrink-0 border-l border-white/[0.08] bg-[#090b12]/72 lg:bg-[#090b12]/42 backdrop-blur-2xl flex-col min-h-0',
             mobileTab === 'collab' ? 'flex flex-1 lg:flex-initial' : 'hidden lg:flex',
           )}
         >

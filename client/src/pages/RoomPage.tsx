@@ -154,6 +154,18 @@ export function RoomPage() {
   const [focusLyricsOpen, setFocusLyricsOpen] = useState(true);
   const [lyricsPickerTrackId, setLyricsPickerTrackId] = useState<string | null>(null);
   const [stageDisplayMode, setStageDisplayMode] = useState<'artwork' | 'video'>('artwork');
+  const [cinemaBackdropMode, setCinemaBackdropMode] = useState(false);
+  const [isDesktopLg, setIsDesktopLg] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsDesktopLg(e.matches);
+    mql.addEventListener('change', handleChange);
+    return () => mql.removeEventListener('change', handleChange);
+  }, []);
   const [rightTab, setRightTab] = useState<'queue' | 'chat'>('queue');
   const [copied, setCopied] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -198,6 +210,29 @@ export function RoomPage() {
 
   const handleLyricsPickerOpenChange = (open: boolean) => {
     setLyricsPickerTrackId(open && currentTrack?.id ? currentTrack.id : null);
+  };
+
+  const hasYouTubeVideo = Boolean(currentTrack && currentTrack.sourceType !== 'SOUNDCLOUD');
+  const isCinemaGlassActive = cinemaBackdropMode && hasYouTubeVideo && isDesktopLg;
+
+  const handleToggleCinemaGlass = () => {
+    if (!hasYouTubeVideo || !isDesktopLg) return;
+    setCinemaBackdropMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setZenMode(true);
+        setFocusLyricsOpen(true);
+        setStageDisplayMode('artwork');
+      }
+      return next;
+    });
+  };
+
+  const handleStageDisplayModeChange = (mode: 'artwork' | 'video') => {
+    setStageDisplayMode(mode);
+    if (mode === 'video') {
+      setCinemaBackdropMode(false);
+    }
   };
 
   const resolvedArtworkUrl = deriveArtworkUrl(currentTrack);
@@ -720,7 +755,7 @@ export function RoomPage() {
   const mainStage = (
     <div className="relative flex flex-1 flex-col min-h-0 overflow-hidden">
       {/* Slim Single-Row Transparent Top Bar (Responsive Mobile-Safe + Full Desktop) */}
-      <header className="flex h-12 sm:h-14 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-white/[0.05] bg-transparent px-3 sm:px-5 min-w-0">
+      <header className="relative z-20 flex h-12 sm:h-14 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-white/[0.05] bg-transparent px-3 sm:px-5 min-w-0">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5 overflow-hidden">
           <Tooltip
             side="bottom"
@@ -1009,14 +1044,16 @@ export function RoomPage() {
           zenMode={zenMode}
           lyricsOpen={focusLyricsOpen}
           lyricsPickerOpen={isLyricsPickerOpen}
+          cinemaGlassActive={isCinemaGlassActive}
           isPipSupported={isPipSupported}
           isPipOpen={isPipOpen}
           onToggleZenMode={() => setZenMode((v) => !v)}
           onToggleLyrics={() => setFocusLyricsOpen((v) => !v)}
           onOpenLyricsPicker={handleOpenLyricsPicker}
           onLyricsPickerOpenChange={handleLyricsPickerOpenChange}
+          onToggleCinemaGlass={handleToggleCinemaGlass}
           onTogglePip={() => void toggleCompanion()}
-          onDisplayModeChange={setStageDisplayMode}
+          onDisplayModeChange={handleStageDisplayModeChange}
           onHostSync={handleHostSync}
           onSkip={handleSkipTrack}
           onTrackEnded={handleTrackEnded}
@@ -1092,6 +1129,7 @@ export function RoomPage() {
             isPlaying={isPlayingVisual}
             subtle={isVideoStageActive}
             seamlessBleed={zenMode}
+            pausedForCinema={isCinemaGlassActive && isPlayingVisual}
           />
         }
         mainStage={mainStage}

@@ -11,6 +11,7 @@ export interface FocusLyricsPanelProps {
   duration: number;
   canSeek: boolean;
   compact?: boolean;
+  cinemaMode?: boolean;
   pickerOpen?: boolean;
   onPickerOpenChange?: (open: boolean) => void;
   onSeek: (timeSec: number) => void;
@@ -38,6 +39,7 @@ export function FocusLyricsPanel({
   duration,
   canSeek,
   compact = false,
+  cinemaMode = false,
   pickerOpen,
   onPickerOpenChange,
   onSeek,
@@ -407,10 +409,13 @@ export function FocusLyricsPanel({
                   style={
                     isActive
                       ? {
-                          textShadow:
-                            '0 0 24px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.36), 0 2px 12px rgba(0, 0, 0, 0.35)',
+                          textShadow: cinemaMode
+                            ? '0 2px 18px rgba(0, 0, 0, 0.88), 0 0 26px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.42)'
+                            : '0 0 24px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.36), 0 2px 12px rgba(0, 0, 0, 0.35)',
                         }
-                      : undefined
+                      : cinemaMode
+                        ? { textShadow: '0 1px 10px rgba(0, 0, 0, 0.78)' }
+                        : undefined
                   }
                   className={cn(
                     'w-full text-left origin-left transition-[opacity,filter,transform,color,text-shadow] duration-[280ms] ease-out focus:outline-none',
@@ -454,6 +459,9 @@ export function FocusLyricsPanel({
             {plainLines.map((line, idx) => (
               <p
                 key={idx}
+                style={
+                  cinemaMode ? { textShadow: '0 1px 10px rgba(0, 0, 0, 0.78)' } : undefined
+                }
                 className="text-lg md:text-xl leading-relaxed text-white/75 transition-opacity duration-300"
               >
                 {line}
