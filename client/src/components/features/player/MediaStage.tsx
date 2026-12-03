@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactPlayer from 'react-player';
 import {
   Bookmark,
+  Clapperboard,
   Crop,
   Disc3,
   Headphones,
@@ -55,12 +56,14 @@ export interface MediaStageProps {
   zenMode: boolean;
   lyricsOpen?: boolean;
   lyricsPickerOpen?: boolean;
+  cinemaGlassActive?: boolean;
   isPipSupported?: boolean;
   isPipOpen?: boolean;
   onToggleZenMode: () => void;
   onToggleLyrics?: () => void;
   onOpenLyricsPicker?: () => void;
   onLyricsPickerOpenChange?: (open: boolean) => void;
+  onToggleCinemaGlass?: () => void;
   onTogglePip?: () => void;
   onDisplayModeChange?: (mode: 'artwork' | 'video') => void;
   onHostSync: (trackId: string, status: 'PLAYING' | 'PAUSED', position: number) => void;
@@ -94,6 +97,7 @@ interface ConsoleUtilityButtonProps {
   disabled?: boolean;
   ariaLabel: string;
   onClick: () => void;
+  style?: React.CSSProperties;
   className?: string;
   children: React.ReactNode;
 }
@@ -103,6 +107,7 @@ function ConsoleUtilityButton({
   disabled = false,
   ariaLabel,
   onClick,
+  style,
   className,
   children,
 }: ConsoleUtilityButtonProps) {
@@ -112,6 +117,7 @@ function ConsoleUtilityButton({
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel}
+      style={style}
       className={cn(
         'relative flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-full transition-all duration-200 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed',
         active
@@ -139,12 +145,14 @@ export function MediaStage({
   zenMode,
   lyricsOpen = true,
   lyricsPickerOpen = false,
+  cinemaGlassActive = false,
   isPipSupported = false,
   isPipOpen = false,
   onToggleZenMode,
   onToggleLyrics,
   onOpenLyricsPicker,
   onLyricsPickerOpenChange,
+  onToggleCinemaGlass,
   onTogglePip,
   onDisplayModeChange,
   onHostSync,
@@ -455,7 +463,9 @@ export function MediaStage({
   const controlDisabledTip = 'Chỉ Chủ phòng mới có quyền điều khiển';
   const showAutoplayBanner = !isHost && !audioUnlocked && isPlaying;
   const displayDuration = duration > 0 ? duration : (currentTrack?.durationSec ?? 0);
-  const showVideoSurface = isYouTube && displayMode === 'video' && Boolean(currentTrack);
+  const isCinemaGlassActive = Boolean(cinemaGlassActive && currentTrack && isYouTube);
+  const showVideoSurface =
+    isYouTube && displayMode === 'video' && Boolean(currentTrack) && !isCinemaGlassActive;
   const showCleanPauseVeil =
     showVideoSurface && (!effectivePlaying || unveiledTrackId !== currentTrackId);
   const showTwoColumnFocusLyrics = zenMode && lyricsOpen;
@@ -539,9 +549,9 @@ export function MediaStage({
     >
       {/* Left Column: Clean 16:9 Stage + Luminous Waveform Console */}
       <div className="group/stage relative flex w-full min-w-0 min-h-0 flex-col gap-2.5">
-        {/* Main 16:9 Showcase Wrapper (Zero ambient bleed in Video mode; seamless bleed in Focus Artwork mode) */}
+        {/* Main 16:9 Showcase Wrapper (Zero ambient bleed in Video/Cinema mode; seamless bleed in Focus Artwork mode) */}
         <div className="relative w-full min-h-0">
-          {!showVideoSurface && safeArtworkUrl && (
+          {!showVideoSurface && !isCinemaGlassActive && safeArtworkUrl && (
             <img
               src={safeArtworkUrl}
               alt=""
@@ -558,16 +568,18 @@ export function MediaStage({
             />
           )}
 
-          {/* 16:9 Clean Glass Stage (4:3 on mobile Artwork/Lyrics for generous height; 16:9 on Video & sm+) */}
+          {/* 16:9 Clean Glass Stage (Transparent & overflow-visible in Cinema Glass so fixed MV never traps) */}
           <div
             className={cn(
-              'relative w-full max-h-[calc(100dvh-256px)] min-h-[176px] overflow-hidden rounded-2xl transition-all duration-500',
+              'relative w-full max-h-[calc(100dvh-256px)] min-h-[176px] rounded-2xl transition-all duration-500',
+              isCinemaGlassActive ? 'overflow-visible bg-transparent shadow-none' : 'overflow-hidden',
               showVideoSurface ? 'aspect-video' : 'aspect-[4/3] sm:aspect-video',
-              showVideoSurface
-                ? 'bg-black/85 ring-1 ring-white/10 shadow-2xl'
-                : zenMode
-                  ? 'bg-white/[0.015] ring-1 ring-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.26)] backdrop-blur-md'
-                  : 'bg-black/50 ring-1 ring-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl',
+              !isCinemaGlassActive &&
+                (showVideoSurface
+                  ? 'bg-black/85 ring-1 ring-white/10 shadow-2xl'
+                  : zenMode
+                    ? 'bg-white/[0.015] ring-1 ring-white/[0.06] shadow-[0_20px_60px_rgba(0,0,0,0.26)] backdrop-blur-md'
+                    : 'bg-black/50 ring-1 ring-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl'),
             )}
           >
             {/* SoundCloud Invisible Audio Bridge */}
@@ -607,15 +619,33 @@ export function MediaStage({
               />
             )}
 
-            {/* YouTube ReactPlayer — Strictly pointer-events-none so hover NEVER triggers YouTube UI */}
+            {/* Single YouTube ReactPlayer — Never unmounts across Artwork / Video / Cinema Glass */}
             {currentTrack && isYouTube && (
               <div
                 className={cn(
-                  'pointer-events-none select-none absolute inset-0 h-full w-full transition-opacity duration-300',
-                  showVideoSurface ? 'opacity-100 z-10' : 'opacity-0 z-0',
+                  'pointer-events-none select-none transition-opacity duration-500',
+                  isCinemaGlassActive
+                    ? 'fixed inset-0 z-0 overflow-hidden bg-[#06080e] opacity-100'
+                    : cn(
+                        'absolute inset-0 h-full w-full',
+                        showVideoSurface ? 'opacity-100 z-10' : 'opacity-0 z-0',
+                      ),
                 )}
               >
-                <ReactPlayer
+                <div
+                  className={cn(
+                    'transition-all duration-500 ease-out',
+                    isCinemaGlassActive
+                      ? cn(
+                          'absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[max(100vw,177.78dvh)] h-[max(100dvh,56.25vw)]',
+                          effectivePlaying
+                            ? 'opacity-85 scale-[1.02]'
+                            : 'opacity-40 blur-[3px] scale-100',
+                        )
+                      : 'h-full w-full',
+                  )}
+                >
+                  <ReactPlayer
                   ref={ytPlayerRef}
                   src={currentTrack.trackUrl}
                   playing={effectivePlaying}
@@ -688,7 +718,22 @@ export function MediaStage({
                     }
                   }}
                 />
+                </div>
               </div>
+            )}
+
+            {/* Smart Two-Zone Anti-Glare Scrim over Full-Bleed Cinema Glass MV */}
+            {isCinemaGlassActive && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none fixed inset-0 z-[1]"
+                style={{
+                  backgroundImage: [
+                    'linear-gradient(90deg, rgba(6, 8, 14, 0.24) 0%, rgba(6, 8, 14, 0.44) 48%, rgba(6, 8, 14, 0.72) 100%)',
+                    'linear-gradient(180deg, rgba(6, 8, 14, 0.56) 0%, rgba(6, 8, 14, 0) 22%, rgba(6, 8, 14, 0) 62%, rgba(6, 8, 14, 0.8) 100%)',
+                  ].join(', '),
+                }}
+              />
             )}
 
             {/* Clean Pause & Startup Veil — Masks YouTube pause cards & initial title flash */}
@@ -759,7 +804,7 @@ export function MediaStage({
                     : '[--art-max-h:126px] sm:[--art-max-h:122px] lg:[--art-max-h:132px]',
                 )}
               >
-                {safeArtworkUrl && (
+                {!isCinemaGlassActive && safeArtworkUrl && (
                   <img
                     src={safeArtworkUrl}
                     alt=""
@@ -773,14 +818,16 @@ export function MediaStage({
                     )}
                   />
                 )}
-                <div
-                  className={cn(
-                    'pointer-events-none absolute inset-0 bg-gradient-to-t transition-opacity duration-500',
-                    zenMode
-                      ? 'from-black/35 via-transparent to-black/10'
-                      : 'from-black/70 via-black/20 to-black/30',
-                  )}
-                />
+                {!isCinemaGlassActive && (
+                  <div
+                    className={cn(
+                      'pointer-events-none absolute inset-0 bg-gradient-to-t transition-opacity duration-500',
+                      zenMode
+                        ? 'from-black/35 via-transparent to-black/10'
+                        : 'from-black/70 via-black/20 to-black/30',
+                    )}
+                  />
+                )}
 
                 {currentTrack ? (
                   (() => {
@@ -1170,20 +1217,20 @@ export function MediaStage({
                   {currentTrack && isYouTube && (
                     <Tooltip
                       content={
-                        displayMode === 'video'
+                        showVideoSurface
                           ? 'Chuyển sang chế độ Ảnh bìa'
                           : 'Chuyển sang chế độ Video'
                       }
                     >
                       <span>
                         <ConsoleUtilityButton
-                          active={displayMode === 'video'}
+                          active={showVideoSurface}
                           ariaLabel={
-                            displayMode === 'video' ? 'Chuyển sang Ảnh bìa' : 'Chuyển sang Video'
+                            showVideoSurface ? 'Chuyển sang Ảnh bìa' : 'Chuyển sang Video'
                           }
                           onClick={() =>
                             setDisplayMode((m) => {
-                              const next = m === 'video' ? 'artwork' : 'video';
+                              const next = m === 'video' && !isCinemaGlassActive ? 'artwork' : 'video';
                               if (next === 'video') {
                                 setMobileLyricsOpen(false);
                               }
@@ -1192,11 +1239,51 @@ export function MediaStage({
                             })
                           }
                         >
-                          {displayMode === 'video' ? (
+                          {showVideoSurface ? (
                             <ImageIcon className="h-4 w-4" />
                           ) : (
                             <Video className="h-4 w-4" />
                           )}
+                        </ConsoleUtilityButton>
+                      </span>
+                    </Tooltip>
+                  )}
+
+                  {/* Cinema Glass Full-Bleed MV Backdrop Toggle (Desktop >= lg, YouTube only) */}
+                  {currentTrack && isYouTube && onToggleCinemaGlass && (
+                    <Tooltip
+                      content={
+                        isCinemaGlassActive
+                          ? 'Tắt nền MV kính lỏng (Cinema Glass)'
+                          : 'Nền MV kính lỏng (Cinema Glass)'
+                      }
+                    >
+                      <span className="hidden lg:inline-flex">
+                        <ConsoleUtilityButton
+                          active={isCinemaGlassActive}
+                          ariaLabel={
+                            isCinemaGlassActive
+                              ? 'Tắt nền MV kính lỏng (Cinema Glass)'
+                              : 'Bật nền MV kính lỏng (Cinema Glass)'
+                          }
+                          style={
+                            isCinemaGlassActive
+                              ? {
+                                  borderColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.55)',
+                                  boxShadow:
+                                    '0 0 14px rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.35)',
+                                }
+                              : undefined
+                          }
+                          className={cn(isCinemaGlassActive && 'liquid-glass-pill text-white')}
+                          onClick={() => {
+                            if (!isCinemaGlassActive) {
+                              setDisplayMode('artwork');
+                            }
+                            onToggleCinemaGlass();
+                          }}
+                        >
+                          <Clapperboard className="h-4 w-4" />
                         </ConsoleUtilityButton>
                       </span>
                     </Tooltip>
@@ -1324,12 +1411,13 @@ export function MediaStage({
 
       {/* Right Column: Edge-Dissolving Synced Lyrics Panel in Focus Mode */}
       {showTwoColumnFocusLyrics && (
-        <div className="w-full min-w-0">
+        <div className="relative z-10 w-full min-w-0">
           <FocusLyricsPanel
             currentTrack={currentTrack}
             currentTime={position}
             duration={displayDuration}
             canSeek={isHost}
+            cinemaMode={isCinemaGlassActive}
             pickerOpen={lyricsPickerOpen}
             onPickerOpenChange={onLyricsPickerOpenChange}
             onSeek={handleSeek}

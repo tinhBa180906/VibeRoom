@@ -6,6 +6,7 @@ export interface AmbientBackdropProps {
   isPlaying: boolean;
   subtle?: boolean;
   seamlessBleed?: boolean;
+  pausedForCinema?: boolean;
 }
 
 const FILM_GRAIN_SVG_DATA_URI =
@@ -23,8 +24,18 @@ export function AmbientBackdrop({
   isPlaying,
   subtle = false,
   seamlessBleed = false,
+  pausedForCinema = false,
 }: AmbientBackdropProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  if (pausedForCinema) {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none fixed inset-0 z-0 overflow-hidden bg-[#06080e]"
+      />
+    );
+  }
 
   const effectiveUrl =
     thumbnailUrl && failedUrl === thumbnailUrl
