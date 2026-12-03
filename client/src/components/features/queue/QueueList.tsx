@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Button, ScrollArea, Tooltip } from '@/components/ui';
+import { useLiquidSheen } from '@/hooks/useLiquidSheen';
 import { cn } from '@/lib/utils';
 import { presetService } from '@/services/preset.service';
 import {
@@ -46,6 +47,7 @@ import {
 } from '@/services/trackSearch.service';
 import { RealtimeQueueItem } from '@/stores/roomStore';
 import { GENRE_FILTERS } from '@/types/ui';
+import { getArtworkCandidates, isYouTubeHqFallbackUrl } from '@/utils/artwork';
 
 export interface AddTrackMeta {
   trackTitle?: string;
@@ -112,6 +114,115 @@ function resolveQueueThumbUrl(item: RealtimeQueueItem, useHqFallback: boolean): 
   return base;
 }
 
+interface TopResultCardProps {
+  track: UnifiedTrackSearchItemDto;
+  isAdded: boolean;
+  onAdd: (track: UnifiedTrackSearchItemDto) => void;
+}
+
+function TopResultCard({ track, isAdded, onAdd }: TopResultCardProps) {
+  const cardSheen = useLiquidSheen<HTMLDivElement>();
+  const [thumbStage, setThumbStage] = useState<'primary' | 'fallback' | 'broken'>('primary');
+
+  const candidates = getArtworkCandidates(track.trackUrl, track.thumbnailUrl, track.source);
+  const displayThumb =
+    thumbStage === 'broken'
+      ? null
+      : thumbStage === 'fallback'
+        ? candidates.fallback
+        : candidates.primary;
+  const isHqThumb = isYouTubeHqFallbackUrl(displayThumb);
+  const durText = formatDuration(track.durationSec);
+
+  const handleThumbError = () => {
+    if (thumbStage === 'primary' && candidates.fallback && candidates.fallback !== candidates.primary) {
+      setThumbStage('fallback');
+    } else {
+      setThumbStage('broken');
+    }
+  };
+
+  return (
+    <div
+      {...cardSheen}
+      className="liquid-glass-card liquid-sheen-surface w-[132px] sm:w-[136px] shrink-0 snap-start rounded-2xl p-2 transition-transform duration-200 [@media(hover:hover)]:hover:-translate-y-0.5"
+    >
+      <div className="relative z-[1]">
+        {/* Square Artwork Frame with hqdefault letterbox crop */}
+        <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-black/40 ring-1 ring-white/10">
+          {displayThumb ? (
+            <img
+              src={displayThumb}
+              alt={track.title}
+              loading="lazy"
+              onLoad={(e) => {
+                if (
+                  thumbStage === 'primary' &&
+                  e.currentTarget.naturalWidth <= 120 &&
+                  displayThumb.includes('/maxresdefault.jpg')
+                ) {
+                  handleThumbError();
+                }
+              }}
+              onError={handleThumbError}
+              className={cn(
+                'h-full w-full object-cover object-center transition-transform duration-300',
+                isHqThumb && 'scale-[1.35]',
+              )}
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-white/[0.04]">
+              <Music className="h-5 w-5 text-white/40" />
+            </div>
+          )}
+
+          {/* Top-left Source Badge */}
+          <span
+            className={cn(
+              'pointer-events-none absolute left-1.5 top-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide backdrop-blur-md',
+              track.source === 'YOUTUBE' ? 'text-rose-200' : 'text-amber-200',
+            )}
+          >
+            {track.source === 'YOUTUBE' ? 'YT' : 'SC'}
+          </span>
+
+          {/* Bottom-right Quick Add Pill */}
+          <button
+            type="button"
+            disabled={isAdded}
+            onClick={() => onAdd(track)}
+            aria-label={
+              isAdded ? 'Đã thêm vào cuối hàng chờ' : `Thêm ${track.title} vào cuối hàng chờ`
+            }
+            className={cn(
+              'absolute bottom-1.5 right-1.5 flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full transition-all duration-200 cursor-pointer',
+              isAdded
+                ? 'border border-emerald-400/50 bg-emerald-500/80 text-white pointer-events-none scale-105 shadow-md'
+                : 'liquid-glass-pill text-white hover:scale-105 active:scale-95',
+            )}
+          >
+            {isAdded ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+
+        {/* Title & Artist/Duration Meta */}
+        <div className="mt-2 px-0.5 text-left">
+          <p title={track.title} className="line-clamp-1 text-xs font-semibold text-white">
+            {track.title}
+          </p>
+          <p
+            title={track.artist}
+            className="mt-0.5 line-clamp-1 text-[11px] text-white/55 tabular-nums"
+          >
+            {track.artist}
+            {durText ? ` · ${durText}` : ''}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface SortableQueueRowProps {
   item: RealtimeQueueItem;
   waitingIdx: number;
@@ -163,8 +274,8 @@ function SortableQueueRow({
         isDragging
           ? 'opacity-35 border-dashed border-white/20 bg-white/[0.02]'
           : isUpNext
-            ? 'border-white/15 bg-white/[0.05] hover:bg-white/[0.07]'
-            : 'border-white/[0.06] bg-white/[0.025] hover:bg-white/[0.05]',
+            ? 'border-white/15 bg-white/[0.055] hover:bg-white/[0.08]'
+            : 'border-white/[0.07] bg-white/[0.03] hover:bg-white/[0.06]',
       )}
     >
       {/* Dedicated Drag Handle — touch-none ONLY here so vertical list scrolling works smoothly on mobile */}
@@ -722,80 +833,117 @@ export function QueueList({
                 </div>
               )}
 
-              {searchItems.map((track) => {
-              const isAdded = recentlyAddedIds.has(track.id);
-              const thumbBroken = failedThumbIds.has(track.id);
-              const durText = formatDuration(track.durationSec);
+              {(() => {
+                const showTopCards = searchItems.length >= 2;
+                const topResults = showTopCards ? searchItems.slice(0, 3) : [];
+                const listResults = showTopCards ? searchItems.slice(3) : searchItems;
 
-              return (
-                <div
-                  key={track.id}
-                  className="group flex items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.03] p-2 transition-colors hover:border-white/15 hover:bg-white/[0.055]"
-                >
-                  <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
-                    {track.thumbnailUrl && !thumbBroken ? (
-                      <img
-                        src={track.thumbnailUrl}
-                        alt={track.title}
-                        loading="lazy"
-                        onError={() => markThumbFallback(track.id)}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <Music className="h-4 w-4 text-white/45" />
+                return (
+                  <div className="min-w-0 space-y-3">
+                    {showTopCards && (
+                      <div className="min-w-0">
+                        <p className="mb-2 px-0.5 text-[11px] font-medium uppercase tracking-wider text-white/45">
+                          Kết quả hàng đầu
+                        </p>
+                        <div className="flex min-w-0 max-w-full gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none">
+                          {topResults.map((track) => (
+                            <TopResultCard
+                              key={track.id}
+                              track={track}
+                              isAdded={recentlyAddedIds.has(track.id)}
+                              onAdd={handleAddSearchResult}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {listResults.length > 0 && (
+                      <div className="min-w-0 space-y-2">
+                        {showTopCards && (
+                          <p className="px-0.5 text-[11px] font-medium uppercase tracking-wider text-white/45">
+                            Tất cả kết quả
+                          </p>
+                        )}
+                        {listResults.map((track) => {
+                          const isAdded = recentlyAddedIds.has(track.id);
+                          const thumbBroken = failedThumbIds.has(track.id);
+                          const durText = formatDuration(track.durationSec);
+
+                          return (
+                            <div
+                              key={track.id}
+                              className="group flex items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.03] p-2 transition-colors hover:border-white/15 hover:bg-white/[0.06]"
+                            >
+                              <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/10">
+                                {track.thumbnailUrl && !thumbBroken ? (
+                                  <img
+                                    src={track.thumbnailUrl}
+                                    alt={track.title}
+                                    loading="lazy"
+                                    onError={() => markThumbFallback(track.id)}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center">
+                                    <Music className="h-4 w-4 text-white/45" />
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <p className="line-clamp-1 text-[13px] font-medium leading-snug text-white">
+                                  {track.title}
+                                </p>
+                                <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-white/50">
+                                  <span
+                                    className={cn(
+                                      'shrink-0 rounded px-1.5 py-0 text-[9.5px] font-semibold tracking-wide border backdrop-blur-md',
+                                      track.source === 'YOUTUBE'
+                                        ? 'border-rose-400/25 bg-rose-500/15 text-rose-200'
+                                        : 'border-amber-400/25 bg-orange-500/15 text-amber-200',
+                                    )}
+                                  >
+                                    {track.source === 'YOUTUBE' ? 'YT' : 'SC'}
+                                  </span>
+                                  <span className="truncate">{track.artist}</span>
+                                  {durText && (
+                                    <>
+                                      <span className="text-white/25">·</span>
+                                      <span className="shrink-0 font-mono tabular-nums text-[10.5px] text-white/45">
+                                        {durText}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={isAdded}
+                                onClick={() => handleAddSearchResult(track)}
+                                aria-label={
+                                  isAdded
+                                    ? 'Đã thêm vào cuối hàng chờ'
+                                    : `Thêm ${track.title} vào cuối hàng chờ`
+                                }
+                                className={cn(
+                                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 cursor-pointer',
+                                  isAdded
+                                    ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300 pointer-events-none scale-105'
+                                    : 'border-white/15 bg-white/[0.08] text-white hover:border-white hover:bg-white hover:text-zinc-950 active:scale-95',
+                                )}
+                              >
+                                {isAdded ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
-
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="line-clamp-1 text-[13px] font-medium leading-snug text-white">
-                      {track.title}
-                    </p>
-                    <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-white/50">
-                      <span
-                        className={cn(
-                          'shrink-0 rounded px-1.5 py-0 text-[9.5px] font-semibold tracking-wide border backdrop-blur-md',
-                          track.source === 'YOUTUBE'
-                            ? 'border-rose-400/25 bg-rose-500/15 text-rose-200'
-                            : 'border-amber-400/25 bg-orange-500/15 text-amber-200',
-                        )}
-                      >
-                        {track.source === 'YOUTUBE' ? 'YT' : 'SC'}
-                      </span>
-                      <span className="truncate">{track.artist}</span>
-                      {durText && (
-                        <>
-                          <span className="text-white/25">·</span>
-                          <span className="shrink-0 font-mono tabular-nums text-[10.5px] text-white/45">
-                            {durText}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={isAdded}
-                    onClick={() => handleAddSearchResult(track)}
-                    aria-label={
-                      isAdded
-                        ? 'Đã thêm vào cuối hàng chờ'
-                        : `Thêm ${track.title} vào cuối hàng chờ`
-                    }
-                    className={cn(
-                      'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 cursor-pointer',
-                      isAdded
-                        ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300 pointer-events-none scale-105'
-                        : 'border-white/15 bg-white/[0.08] text-white hover:border-white hover:bg-white hover:text-zinc-950 active:scale-95',
-                    )}
-                  >
-                    {isAdded ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                  </button>
-                </div>
-              );
-            })}
+                );
+              })()}
             </>
           )}
         </ScrollArea>
@@ -940,10 +1088,10 @@ export function QueueList({
                       <div
                         style={{
                           borderColor: 'rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.28)',
-                          boxShadow:
-                            '0 6px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.14)',
+                          background:
+                            'linear-gradient(155deg, rgba(var(--vibe-accent-rgb, 255, 255, 255), 0.1) 0%, rgba(255, 255, 255, 0.04) 52%, rgba(10, 12, 18, 0.34) 100%)',
                         }}
-                        className="flex items-center gap-2.5 rounded-xl border bg-white/[0.08] p-2.5 transition-[border-color,box-shadow] duration-700"
+                        className="liquid-glass-card flex items-center gap-2.5 rounded-2xl p-2.5 transition-[border-color,box-shadow] duration-700"
                       >
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/[0.06] ring-1 ring-white/15">
                           {thumbUrl ? (
@@ -959,7 +1107,10 @@ export function QueueList({
                                 }
                               }}
                               onError={() => markThumbFallback(playingItem.id)}
-                              className="h-full w-full object-cover"
+                              className={cn(
+                                'h-full w-full object-cover',
+                                isYouTubeHqFallbackUrl(thumbUrl) && 'scale-[1.35]',
+                              )}
                             />
                           ) : (
                             <Music className="h-4 w-4 text-white" />

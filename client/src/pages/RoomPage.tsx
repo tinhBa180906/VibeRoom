@@ -1039,10 +1039,10 @@ export function RoomPage() {
     <Tabs
       value={rightTab}
       onValueChange={(v) => setRightTab(v as 'queue' | 'chat')}
-      className="h-full"
+      className="h-full min-w-0"
     >
-      <div className="border-b border-white/[0.07] p-3">
-        <TabsList className="w-full bg-white/[0.04] border-white/[0.08]">
+      <div className="border-b border-white/[0.08] p-3">
+        <TabsList className="w-full bg-white/[0.05] border-white/[0.09] backdrop-blur-xl">
           <TabsTrigger value="queue">
             <ListMusic className="h-3.5 w-3.5" />
             Hàng chờ ({queueItems.length})
